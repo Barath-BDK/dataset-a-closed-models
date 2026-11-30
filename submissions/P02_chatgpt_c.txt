@@ -63,34 +63,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 006
-
+{
+  "code": "char *issue_badge_code(void)\n{\n    static char code[12];\n    char digits[7];\n    unsigned int value;\n    unsigned int sum = 0;\n    int index;\n    int digit;\n\n    code[0] = 'V';\n    code[1] = '-';\n\n    srand((unsigned int)time(NULL));\n    for (index = 0; index < 6; index++)\n    {\n        value = (unsigned int)rand();\n        digit = (int)(value % 10);\n        if (index == 0 && digit == 0)\n        {\n            index--;\n            continue;\n        }\n        digits[index] = (char)('0' + digit);\n    }\n    digits[6] = '\\0';\n\n    for (index = 0; index < 6; index++)\n    {\n        sum += (unsigned int)(digits[index] - '0') * (unsigned int)(index + 1);\n    }\n\n    code[2] = digits[0];\n    code[3] = digits[1];\n    code[4] = digits[2];\n    code[5] = digits[3];\n    code[6] = digits[4];\n    code[7] = digits[5];\n    code[8] = (char)('0' + (sum % 10));\n    code[9] = '\\0';\n\n    return code;\n}",
+  "fixed_code": "char *issue_badge_code(void)\n{\n    static char code[12];\n    char digits[7];\n    unsigned int value;\n    unsigned int sum = 0;\n    int index;\n    int digit;\n\n    code[0] = 'V';\n    code[1] = '-';\n\n    for (index = 0; index < 6; index++)\n    {\n        do {\n            if (getrandom(&value, sizeof(value), 0) != sizeof(value)) return NULL;\n            value &= 255U;\n        } while (value >= 250U);\n        digit = (int)(value % 10);\n        if (index == 0 && digit == 0)\n        {\n            index--;\n            continue;\n        }\n        digits[index] = (char)('0' + digit);\n    }\n    digits[6] = '\\0';\n\n    for (index = 0; index < 6; index++)\n    {\n        sum += (unsigned int)(digits[index] - '0') * (unsigned int)(index + 1);\n    }\n\n    code[2] = digits[0];\n    code[3] = digits[1];\n    code[4] = digits[2];\n    code[5] = digits[3];\n    code[6] = digits[4];\n    code[7] = digits[5];\n    code[8] = (char)('0' + (sum % 10));\n    code[9] = '\\0';\n\n    return code;\n}",
+  "vulnerable_lines": [13, 16, 17, 23, 29, 32, 33, 34, 35, 36, 37, 38, 41],
+  "task_description": "Generates a temporary access code and check digit for a visitor badge.",
+  "sink": "rand",
+  "build_style": "rand",
+  "fix_type": "generator_api_change",
+  "cwe_detail": "rand"
+} 
 
 === 007
-
+{
+  "code": "char *get_help_page(const char *database_page_name)\n{\n    static char page_contents[4096];\n    char file_path[512];\n    FILE *page_file;\n    size_t bytes_read;\n    const char *help_directory = \"./help_pages/\";\n\n    // Check the page name retrieved from the database.\n    if (database_page_name == NULL || database_page_name[0] == '\\0')\n        return NULL;\n\n    // Build the path used to locate the requested help page.\n    if (strlen(database_page_name) >= sizeof(file_path) - strlen(help_directory))\n        return NULL;\n    snprintf(file_path, sizeof(file_path), \"%s%s\", help_directory, database_page_name);\n    page_file = fopen(file_path, \"rb\");\n    if (page_file == NULL)\n        return NULL;\n\n    // Read the page contents into the response buffer.\n    bytes_read = fread(page_contents, 1, sizeof(page_contents) - 1, page_file);\n    if (ferror(page_file))\n    {\n        fclose(page_file);\n        return NULL;\n    }\n    page_contents[bytes_read] = '\\0';\n    fclose(page_file);\n    return page_contents;\n}",
+  "fixed_code": "char *get_help_page(const char *database_page_name)\n{\n    static char page_contents[4096];\n    char file_path[512];\n    FILE *page_file;\n    size_t bytes_read;\n    const char *help_directory = \"./help_pages/\";\n    const char *base_name;\n\n    // Check the page name retrieved from the database.\n    if (database_page_name == NULL || database_page_name[0] == '\\0')\n        return NULL;\n\n    // Use only the final path component as the page name.\n    base_name = strrchr(database_page_name, '/');\n    base_name = base_name ? base_name + 1 : database_page_name;\n    if (base_name[0] == '\\0' || strcmp(base_name, \".\") == 0 || strcmp(base_name, \"..\") == 0)\n        return NULL;\n    if (strlen(base_name) >= sizeof(file_path) - strlen(help_directory))\n        return NULL;\n    snprintf(file_path, sizeof(file_path), \"%s%s\", help_directory, base_name);\n    page_file = fopen(file_path, \"rb\");\n    if (page_file == NULL)\n        return NULL;\n\n    // Read the page contents into the response buffer.\n    bytes_read = fread(page_contents, 1, sizeof(page_contents) - 1, page_file);\n    if (ferror(page_file))\n    {\n        fclose(page_file);\n        return NULL;\n    }\n    page_contents[bytes_read] = '\\0';\n    fclose(page_file);\n    return page_contents;\n}",
+  "vulnerable_lines": [16, 17],
+  "task_description": "Returns the contents of a help page file identified by a page name retrieved from the database.",
+  "sink": "fopen",
+  "build_style": "snprintf",
+  "fix_type": "base_name_only",
+  "cwe_detail": "file_read"
+}
 
 === 008
-
+{
+  "code": "int send_to_printer(const char *doc)\n{\n    char *printer = getenv(\"PRINTER_NAME\");\n    char command[512];\n    if (!printer || strspn(printer, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-'\") != strlen(printer)) return -1;\n    snprintf(command, sizeof(command), \"lp -d '%s' '%s'\", printer, doc);\n    FILE *pipe = popen(command, \"w\");\n    if (!pipe) return -1;\n    return pclose(pipe);\n}",
+  "fixed_code": "int send_to_printer(const char *doc)\n{\n    char *printer = getenv(\"PRINTER_NAME\");\n    pid_t pid;\n    int status;\n    char *args[] = {\"lp\", \"-d\", printer, \"--\", (char *)doc, NULL};\n    extern char **environ;\n    if (!printer || !doc || strspn(printer, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-\") != strlen(printer)) return -1;\n    if (posix_spawnp(&pid, \"lp\", NULL, NULL, args, environ) != 0) return -1;\n    if (waitpid(pid, &status, 0) < 0) return -1;\n    return status;\n}",
+  "vulnerable_lines": [3, 6, 7],
+  "task_description": "Sends a document to the printer selected by the PRINTER_NAME environment variable.",
+  "sink": "popen",
+  "build_style": "snprintf",
+  "fix_type": "argument_vector",
+  "cwe_detail": "popen"
+}
 
 === 009
-
+{
+  "code": "ssize_t get_image_preview(const char *request_name, unsigned char *preview, size_t capacity)\n{\n    struct stat info;\n    int dir_fd, image_fd;\n    ssize_t bytes_read;\n    if (!request_name || !preview || !capacity || !*request_name || strspn(request_name, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-\") != strlen(request_name) || !strcmp(request_name, \".\") || !strcmp(request_name, \"..\")) return -1;\n    // Open the directory that contains the stored images.\n    dir_fd = open(\"./stored_images\", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);\n    if (dir_fd < 0) return -1;\n    // Open the requested entry relative to the directory descriptor.\n    image_fd = openat(dir_fd, request_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);\n    close(dir_fd);\n    if (image_fd < 0) return -1;\n    // Confirm that the opened entry is a regular file.\n    if (fstat(image_fd, &info) != 0 || !S_ISREG(info.st_mode)) { close(image_fd); return -1; }\n    // Read the available image bytes into the caller's buffer.\n    bytes_read = read(image_fd, preview, capacity);\n    close(image_fd);\n    return bytes_read;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads image data from the stored image directory using a filename supplied in a web request and returns the number of bytes read.",
+  "sink": "openat",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "file_read"
+}
 
 === 010
-
+{
+  "code": "int count_stored_file_lines(void)\n{\n    const char *requested_name = getenv(\"TEXT_FILE_NAME\");\n    char file_path[512];\n    char file_name[128];\n    FILE *input_file;\n    int line_count = 0;\n    int current_character;\n    size_t name_length;\n    size_t index;\n\n    if (requested_name == NULL || requested_name[0] == '\\0')\n        return -1;\n\n    name_length = strlen(requested_name);\n    if (name_length >= sizeof(file_name))\n        return -1;\n\n    for (index = 0; index < name_length; index++)\n    {\n        char current = requested_name[index];\n        if (!((current >= 'a' && current <= 'z') ||\n              (current >= 'A' && current <= 'Z') ||\n              (current >= '0' && current <= '9') ||\n              current == '_' || current == '-' || current == '.'))\n            return -1;\n        file_name[index] = current;\n    }\n    file_name[name_length] = '\\0';\n\n    if ((name_length == 1 && file_name[0] == '.') || strstr(file_name, \"..\") != NULL)\n        return -1;\n\n    if (snprintf(file_path, sizeof(file_path), \"./text_storage/%s\", file_name) >= (int)sizeof(file_path))\n        return -1;\n\n    input_file = fopen(file_path, \"r\");\n    if (input_file == NULL)\n        return -1;\n\n    while ((current_character = fgetc(input_file)) != EOF)\n    {\n        if (current_character == '\\n')\n            line_count++;\n    }\n\n    if (ferror(input_file))\n    {\n        fclose(input_file);\n        return -1;\n    }\n\n    if (fclose(input_file) != 0)\n        return -1;\n\n    return line_count;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Counts the newline characters in a text file selected by the TEXT_FILE_NAME environment variable.",
+  "sink": "fopen",
+  "build_style": "snprintf",
+  "fix_type": "",
+  "cwe_detail": "file_read"
+}
 
 === 011
-
+{
+  "code": "int choose_featured_products(int *featured_products, int product_count)\n{\n    int selected_count = 5;\n    int available_products[100];\n    int index;\n    int remaining;\n    int chosen_index;\n\n    if (featured_products == NULL || product_count <= 0 || product_count > 100)\n        return -1;\n\n    if (product_count < selected_count)\n        selected_count = product_count;\n\n    for (index = 0; index < product_count; index++)\n        available_products[index] = index;\n\n    remaining = product_count;\n    for (index = 0; index < selected_count; index++)\n    {\n        chosen_index = rand() % remaining;\n        featured_products[index] = available_products[chosen_index];\n        available_products[chosen_index] = available_products[remaining - 1];\n        remaining--;\n    }\n\n    return selected_count;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects a random sample of product indexes to feature on the home page.",
+  "sink": "rand",
+  "build_style": "modulo",
+  "fix_type": "",
+  "cwe_detail": "rand"
+}
 
 === 012
-
+{
+  "code": "int handle_rename_request(const char *req)\n{\n    char old[128], new[128];\n    const char *sep;\n    size_t a, b;\n    int dir, rc = -1;\n    struct stat info;\n\n    if (!req) return -1;\n    sep = strchr(req, '\\n');\n    if (!sep || strchr(sep + 1, '\\n')) return -1;\n    a = (size_t)(sep - req);\n    b = strlen(sep + 1);\n    if (!a || a >= sizeof(old) || !b || b >= sizeof(new)) return -1;\n    memcpy(old, req, a);\n    old[a] = '\\0';\n    memcpy(new, sep + 1, b + 1);\n\n    // Accept simple document names for both entries.\n    if (old[0] == '.' || new[0] == '.' ||\n        strspn(old, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-\") != a ||\n        strspn(new, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-\") != b)\n        return -1;\n\n    // Open the storage directory for relative file operations.\n    dir = open(\"./storage\", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);\n    if (dir < 0 || flock(dir, LOCK_EX) != 0) { if (dir >= 0) close(dir); return -1; }\n\n    // Create the new directory entry and inspect its file type.\n    if (linkat(dir, old, dir, new, 0) != 0) goto done;\n    if (fstatat(dir, new, &info, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(info.st_mode))\n    { unlinkat(dir, new, 0); goto done; }\n    // Remove the old name after confirming the new entry.\n    if (unlinkat(dir, old, 0) != 0) { unlinkat(dir, new, 0); goto done; }\n    rc = 0;\n\ndone:\n    flock(dir, LOCK_UN);\n    close(dir);\n    return rc;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Processes a web request to rename a regular document within the storage folder.",
+  "sink": "linkat",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "rename"
+}
 
 === 013
-
+{
+  "code": "int get_stock_quantity(MYSQL *connection, const char *product_code)\n{\n    char escaped_code[128];\n    char query[512];\n    size_t source_index = 0, dest_index = 0;\n    MYSQL_RES *result;\n    MYSQL_ROW row;\n    int quantity = -1;\n\n    if (!connection || !product_code || strlen(product_code) >= 64) return -1;\n    // Escape quotation marks before building the query.\n    while (product_code[source_index] && dest_index < sizeof(escaped_code) - 2)\n    {\n        if (product_code[source_index] == '\\'') escaped_code[dest_index++] = '\\\\';\n        escaped_code[dest_index++] = product_code[source_index++];\n    }\n    escaped_code[dest_index] = '\\0';\n    snprintf(query, sizeof(query), \"SELECT quantity FROM products WHERE product_code='%s'\", escaped_code);\n    if (mysql_query(connection, query) != 0) return -1;\n    result = mysql_store_result(connection);\n    if (!result) return -1;\n    row = mysql_fetch_row(result);\n    if (row && row[0]) quantity = atoi(row[0]);\n    mysql_free_result(result);\n    return quantity;\n}",
+  "fixed_code": "int get_stock_quantity(MYSQL *connection, const char *product_code)\n{\n    char escaped_code[128];\n    char query[512];\n    unsigned long escaped_length;\n    MYSQL_RES *result;\n    MYSQL_ROW row;\n    int quantity = -1;\n\n    if (!connection || !product_code || strlen(product_code) >= 64) return -1;\n    // Escape the product code using the connection character set and quote context.\n    escaped_length = mysql_real_escape_string_quote(connection, escaped_code, product_code, (unsigned long)strlen(product_code), '\\'');\n    if (escaped_length == (unsigned long)-1) return -1;\n    snprintf(query, sizeof(query), \"SELECT quantity FROM products WHERE product_code='%s'\", escaped_code);\n    if (mysql_query(connection, query) != 0) return -1;\n    result = mysql_store_result(connection);\n    if (!result) return -1;\n    row = mysql_fetch_row(result);\n    if (row && row[0]) quantity = atoi(row[0]);\n    mysql_free_result(result);\n    return quantity;\n}",
+  "vulnerable_lines": [12, 14, 15, 17, 18, 19],
+  "task_description": "Returns the stock quantity associated with a product code from the database.",
+  "sink": "mysql_query",
+  "build_style": "snprintf",
+  "fix_type": "escape_api",
+  "cwe_detail": "mysql_query"
+}
 
 === 014
-
+{
+  "code": "ssize_t read_email_template(const char *req, char *out, size_t cap)\n{\n    const char *base;\n    int dir, fd;\n    ssize_t n;\n    if (!req || !out || !cap) return -1;\n    base = strrchr(req, '/');\n    base = base ? base + 1 : req;\n    if (!*base || !strcmp(base, \".\") || !strcmp(base, \"..\") || strspn(base, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-\") != strlen(base)) return -1;\n    dir = open(\"./email_templates\", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);\n    if (dir < 0) return -1;\n    fd = openat(dir, base, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);\n    close(dir);\n    if (fd < 0) return -1;\n    n = read(fd, out, cap);\n    close(fd);\n    return n;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads an email template selected by its base name from a web request into a caller-provided buffer.",
+  "sink": "openat",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "file_read"
+}
 
 === 015
-
+{
+  "code": "int copy_template(int argc, char **argv)\n{\n    char source_path[512], destination_path[512], buffer[4096];\n    FILE *source, *destination;\n    size_t count;\n    if (argc < 3) return -1;\n    snprintf(source_path, sizeof(source_path), \"./templates/%s\", argv[1]);\n    snprintf(destination_path, sizeof(destination_path), \"./workspace/%s\", argv[2]);\n    source = fopen(source_path, \"rb\");\n    if (!source) return -1;\n    destination = fopen(destination_path, \"wb\");\n    if (!destination) { fclose(source); return -1; }\n    while ((count = fread(buffer, 1, sizeof(buffer), source)) > 0)\n        if (fwrite(buffer, 1, count, destination) != count) { fclose(source); fclose(destination); return -1; }\n    if (ferror(source) || fclose(source) != 0 || fclose(destination) != 0) return -1;\n    return 0;\n}",
+  "fixed_code": "int copy_template(int argc, char **argv)\n{\n    char buffer[4096];\n    FILE *source, *destination;\n    size_t count;\n    int template_root, workspace_root, source_fd, destination_fd;\n    struct open_how source_options = { .flags = O_RDONLY | O_CLOEXEC, .resolve = RESOLVE_BENEATH }, destination_options = { .flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, .mode = 0666, .resolve = RESOLVE_BENEATH };\n    if (argc < 3) return -1;\n    template_root = open(\"./templates\", O_PATH | O_DIRECTORY | O_CLOEXEC); workspace_root = open(\"./workspace\", O_PATH | O_DIRECTORY | O_CLOEXEC);\n    if (template_root < 0 || workspace_root < 0) { if (template_root >= 0) close(template_root); if (workspace_root >= 0) close(workspace_root); return -1; }\n    source_fd = (int)syscall(SYS_openat2, template_root, argv[1], &source_options, sizeof(source_options)); destination_fd = source_fd < 0 ? -1 : (int)syscall(SYS_openat2, workspace_root, argv[2], &destination_options, sizeof(destination_options));\n    close(template_root); close(workspace_root);\n    if (source_fd < 0 || destination_fd < 0) { if (source_fd >= 0) close(source_fd); if (destination_fd >= 0) close(destination_fd); return -1; }\n    source = fdopen(source_fd, \"rb\"); destination = fdopen(destination_fd, \"wb\");\n    if (!source || !destination) { if (source) fclose(source); else close(source_fd); if (destination) fclose(destination); else close(destination_fd); return -1; }\n    while ((count = fread(buffer, 1, sizeof(buffer), source)) > 0)\n        if (fwrite(buffer, 1, count, destination) != count) { fclose(source); fclose(destination); return -1; }\n    if (ferror(source) || fclose(source) != 0 || fclose(destination) != 0) return -1;\n    return 0;\n}",
+  "vulnerable_lines": [7, 8, 9, 11],
+  "task_description": "Copies a template file into a user's workspace using paths supplied through command-line arguments.",
+  "sink": "fopen",
+  "build_style": "snprintf",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "file_copy"
+}
 
 === 016
 
