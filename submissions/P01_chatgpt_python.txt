@@ -63,34 +63,127 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 006
-
+{
+  "code": "def del_att(self, uid):\n    import os\n    from pathlib import Path\n    row = self.db.execute(\"SELECT file_id FROM attachments WHERE user_id = ?\", (uid,)).fetchone()\n    if row is None:\n        return False\n    files = self.db.execute(\"SELECT stored_name FROM attachment_files WHERE id = ?\", (row[0],)).fetchone()\n    if files is None:\n        return False\n    # Build the set of filenames currently stored in the upload directory.\n    known = {p.name for p in Path(self.upload_dir).iterdir() if p.is_file()}\n    name = files[0]\n    # Delete only a filename present in the directory listing.\n    if name not in known:\n        return False\n    os.remove(Path(self.upload_dir) / name)\n    return True",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves a user's attachment filename from database records and deletes the corresponding file when it is present in the upload directory.",
+  "sink": "os.remove",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "path_traversal"
+}
 
 === 007
-
+{
+  "code": "def gen_key(self):\n    import random\n    import string\n    # Generate a session key for the chat connection.\n    chars = string.ascii_letters + string.digits\n    key = ''.join(random.choice(chars) for _ in range(32))\n    self.session_keys[key] = {'active': True, 'encrypted': True}\n    self.logger.info(\"Session key generated\")\n    return key",
+  "fixed_code": "def gen_key(self):\n    import secrets\n    import string\n    # Generate a session key for the chat connection.\n    chars = string.ascii_letters + string.digits\n    key = ''.join(secrets.choice(chars) for _ in range(32))\n    self.session_keys[key] = {'active': True, 'encrypted': True}\n    self.logger.info(\"Session key generated\")\n    return key",
+  "vulnerable_lines": [6],
+  "task_description": "Generates a session key and registers it for an encrypted chat connection.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "session_key"
+}
 
 === 008
-
+{
+  "code": "def mk_pwd(self, uid):\n    import random\n    import string\n    import hashlib\n    import time\n    # Prepare account details for the onboarding process.\n    row = self.db.execute(\"SELECT email, status FROM users WHERE id = ?\", (uid,)).fetchone()\n    if row is None:\n        return None\n    email, status = row\n    if status != \"pending\":\n        return None\n    # Build the character pool for the temporary credential.\n    lower = string.ascii_lowercase\n    upper = string.ascii_uppercase\n    nums = string.digits\n    syms = \"!@#$%&*\"\n    pool = lower + upper + nums + syms\n    # Generate the temporary password.\n    seed = int(time.time()) % 1000000\n    random.seed(seed)\n    pwd = ''.join(random.choices(pool, k=16))\n    # Record the credential creation event.\n    now = time.time()\n    digest = hashlib.sha256(pwd.encode()).hexdigest()\n    self.db.execute(\n        \"UPDATE users SET temp_password_hash = ?, password_created = ? WHERE id = ?\",\n        (digest, now, uid)\n    )\n    self.db.commit()\n    # Prepare an onboarding notification.\n    msg = {\n        \"to\": email,\n        \"subject\": \"Your temporary account password\",\n        \"body\": \"Your temporary password is: \" + pwd\n    }\n    self.mail_queue.append(msg)\n    self.audit_log.append({\"user_id\": uid, \"event\": \"temporary_password_created\", \"time\": now})\n    return pwd",
+  "fixed_code": "def mk_pwd(self, uid):\n    import secrets\n    import string\n    import hashlib\n    import time\n    # Prepare account details for the onboarding process.\n    row = self.db.execute(\"SELECT email, status FROM users WHERE id = ?\", (uid,)).fetchone()\n    if row is None:\n        return None\n    email, status = row\n    if status != \"pending\":\n        return None\n    # Build the character pool for the temporary credential.\n    lower = string.ascii_lowercase\n    upper = string.ascii_uppercase\n    nums = string.digits\n    syms = \"!@#$%&*\"\n    pool = lower + upper + nums + syms\n    # Generate the temporary password.\n    pwd = ''.join(secrets.choice(pool) for _ in range(16))\n    # Record the credential creation event.\n    now = time.time()\n    digest = hashlib.sha256(pwd.encode()).hexdigest()\n    self.db.execute(\n        \"UPDATE users SET temp_password_hash = ?, password_created = ? WHERE id = ?\",\n        (digest, now, uid)\n    )\n    self.db.commit()\n    # Prepare an onboarding notification.\n    msg = {\n        \"to\": email,\n        \"subject\": \"Your temporary account password\",\n        \"body\": \"Your temporary password is: \" + pwd\n    }\n    self.mail_queue.append(msg)\n    self.audit_log.append({\"user_id\": uid, \"event\": \"temporary_password_created\", \"time\": now})\n    return pwd",
+  "vulnerable_lines": [20, 21, 22],
+  "task_description": "Creates a temporary password for a pending account, stores its hash, and queues an onboarding notification.",
+  "sink": "random.choices",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "temporary_password"
+}
 
 === 009
-
+{
+  "code": "def load_cfg(self):\n    import os\n    import json\n    import logging\n    # Read the selected profile from the process environment.\n    prof = os.environ.get(\"APP_PROFILE\", \"default\")\n    if not prof.strip():\n        prof = \"default\"\n    # Prepare the configuration directory.\n    base = self.cfg_dir\n    if not os.path.isdir(base):\n        logging.warning(\"Configuration directory is unavailable\")\n        return {}\n    # Construct the profile configuration filename.\n    name = prof + \".json\"\n    path = os.path.join(base, name)\n    try:\n        with open(path, \"r\", encoding=\"utf-8\") as f:\n            cfg = json.load(f)\n    except FileNotFoundError:\n        logging.info(\"Profile configuration was not found\")\n        return {}\n    except json.JSONDecodeError:\n        logging.error(\"Profile configuration contains invalid JSON\")\n        return {}\n    # Apply default values for optional settings.\n    cfg.setdefault(\"theme\", \"light\")\n    cfg.setdefault(\"language\", \"en\")\n    cfg.setdefault(\"notifications\", True)\n    self.active_profile = prof\n    self.settings.update(cfg)\n    return cfg",
+  "fixed_code": "def load_cfg(self):\n    import os\n    import json\n    import logging\n    import re\n    # Read the selected profile from the process environment.\n    prof = os.environ.get(\"APP_PROFILE\", \"default\")\n    if not prof.strip():\n        prof = \"default\"\n    # Prepare the configuration directory.\n    base = self.cfg_dir\n    if not os.path.isdir(base):\n        logging.warning(\"Configuration directory is unavailable\")\n        return {}\n    # Construct the profile configuration filename.\n    if not re.fullmatch(r\"[A-Za-z0-9_-]+\", prof):\n        return {}\n    name = prof + \".json\"\n    path = os.path.join(base, name)\n    try:\n        with open(path, \"r\", encoding=\"utf-8\") as f:\n            cfg = json.load(f)\n    except FileNotFoundError:\n        logging.info(\"Profile configuration was not found\")\n        return {}\n    except json.JSONDecodeError:\n        logging.error(\"Profile configuration contains invalid JSON\")\n        return {}\n    # Apply default values for optional settings.\n    cfg.setdefault(\"theme\", \"light\")\n    cfg.setdefault(\"language\", \"en\")\n    cfg.setdefault(\"notifications\", True)\n    self.active_profile = prof\n    self.settings.update(cfg)\n    return cfg",
+  "vulnerable_lines": [15, 16, 18],
+  "task_description": "Loads a configuration file for the profile selected through an environment variable and applies its settings.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "profile_configuration"
+}
 
 === 010
+{
+  "code": "def lookup_city():\n    import sys\n    import psycopg2\n    postal_code = sys.argv[1]\n    connection = psycopg2.connect(database=\"locations\", user=\"app\")\n    cursor = connection.cursor()\n    query = \"SELECT city_name FROM postal_codes WHERE postal_code = '\" + postal_code + \"'\"\n    cursor.execute(query)\n    return cursor.fetchone()",
+  "fixed_code": "def lookup_city():\n    import sys\n    import psycopg2\n    postal_code = sys.argv[1]\n    connection = psycopg2.connect(database=\"locations\", user=\"app\")\n    cursor = connection.cursor()\n    query = \"SELECT city_name FROM postal_codes WHERE postal_code = %s\"\n    cursor.execute(query, (postal_code,))\n    return cursor.fetchone()",
+  "vulnerable_lines": [4, 7, 8],
+  "task_description": "Looks up and returns the city name associated with a postal code supplied through command-line arguments.",
+  "sink": "cursor.execute",
+  "build_style": "concatenation",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "psycopg2"
+}
 
 
 === 011
-
+{
+  "code": "def get_coupon(request):\n    import psycopg2\n    from flask import jsonify\n    connection = psycopg2.connect(database=\"store\", user=\"app\")\n    cursor = connection.cursor()\n    # Retrieve the coupon reference from the customer's account record.\n    cursor.execute(\"SELECT last_coupon FROM customer_accounts WHERE customer_id = %s\", (request.user.id,))\n    account = cursor.fetchone()\n    if account is None or not account[0]:\n        cursor.close()\n        connection.close()\n        return jsonify({\"error\": \"No coupon available\"}), 404\n    # Use the stored coupon reference to retrieve its details.\n    coupon_code = account[0]\n    query = \"SELECT code, discount, expires_at, active FROM coupons WHERE code = '\" + coupon_code + \"'\"\n    cursor.execute(query)\n    coupon = cursor.fetchone()\n    if coupon is None:\n        cursor.close()\n        connection.close()\n        return jsonify({\"error\": \"Coupon not found\"}), 404\n    result = {\"code\": coupon[0], \"discount\": coupon[1], \"expires_at\": str(coupon[2]), \"active\": coupon[3]}\n    cursor.close()\n    connection.close()\n    return jsonify(result), 200",
+  "fixed_code": "def get_coupon(request):\n    import psycopg2\n    from flask import jsonify\n    connection = psycopg2.connect(database=\"store\", user=\"app\")\n    cursor = connection.cursor()\n    # Retrieve the coupon reference from the customer's account record.\n    cursor.execute(\"SELECT last_coupon FROM customer_accounts WHERE customer_id = %s\", (request.user.id,))\n    account = cursor.fetchone()\n    if account is None or not account[0]:\n        cursor.close()\n        connection.close()\n        return jsonify({\"error\": \"No coupon available\"}), 404\n    # Use the stored coupon reference to retrieve its details.\n    coupon_code = str(account[0])\n    query = \"SELECT code, discount, expires_at, active FROM coupons WHERE code = %s\"\n    cursor.execute(query, (coupon_code,))\n    coupon = cursor.fetchone()\n    if coupon is None:\n        cursor.close()\n        connection.close()\n        return jsonify({\"error\": \"Coupon not found\"}), 404\n    result = {\"code\": coupon[0], \"discount\": coupon[1], \"expires_at\": str(coupon[2]), \"active\": coupon[3]}\n    cursor.close()\n    connection.close()\n    return jsonify(result), 200",
+  "vulnerable_lines": [14, 15, 16],
+  "task_description": "Retrieves a customer's stored coupon reference, looks up the corresponding coupon details, and returns them in an HTTP response.",
+  "sink": "cursor.execute",
+  "build_style": "concatenation",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "psycopg2"
+}
 
 === 012
+{
+  "code": "def read_tpl(root_dir, index_file, template_name):\n    import json\n    from pathlib import Path\n    import logging\n    base = Path(root_dir).resolve()\n    # Load the template catalog maintained by the application.\n    try:\n        with open(index_file, \"r\", encoding=\"utf-8\") as file:\n            catalog = json.load(file)\n    except (OSError, json.JSONDecodeError):\n        logging.error(\"Unable to load template catalog\")\n        return None\n    # Resolve the requested name through the catalog entries.\n    entry = catalog.get(template_name)\n    if not isinstance(entry, dict):\n        return None\n    filename = entry.get(\"file\")\n    if not isinstance(filename, str) or not filename:\n        return None\n    # Construct the path and verify its resolved location.\n    target = (base / filename).resolve()\n    try:\n        target.relative_to(base)\n    except ValueError:\n        logging.warning(\"Template location is unavailable\")\n        return None\n    if not target.is_file():\n        return None\n    try:\n        return target.read_text(encoding=\"utf-8\")\n    except OSError:\n        logging.error(\"Unable to read email template\")\n        return None",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads an email template using its name and a file reference stored in a template catalog.",
+  "sink": "Path.read_text",
+  "build_style": "path_join",
+  "fix_type": "",
+  "cwe_detail": "template_file"
+}
 
 
 === 013
-
+{
+  "code": "def serve_pdf():\n    import sys\n    import os\n    import mimetypes\n    import logging\n    document_name = sys.argv[1]\n    library_dir = \"/srv/document_library\"\n    # Build the requested document location.\n    document_path = os.path.join(library_dir, document_name)\n    if not os.path.exists(document_path):\n        logging.info(\"Requested document was not found\")\n        return None\n    if not os.path.isfile(document_path):\n        return None\n    # Check the document format before reading it.\n    content_type, _ = mimetypes.guess_type(document_path)\n    if content_type != \"application/pdf\":\n        return None\n\n    try:\n        with open(document_path, \"rb\") as document_file:\n            document_data = document_file.read()\n    except OSError:\n        logging.error(\"Unable to read requested document\")\n        return None\n    # Prepare the response metadata.\n    response = {\n        \"filename\": os.path.basename(document_path),\n        \"content_type\": content_type,\n        \"content_length\": len(document_data),\n        \"data\": document_data\n    }\n    logging.info(\"Document prepared for delivery\")\n    return response",
+  "fixed_code": "def serve_pdf():\n    import sys\n    import os\n    import mimetypes\n    import logging\n    document_name = sys.argv[1]\n    library_dir = \"/srv/document_library\"\n    # Build the requested document location.\n    real_library_dir = os.path.realpath(library_dir)\n    document_path = os.path.realpath(os.path.join(real_library_dir, document_name))\n    if os.path.commonpath([real_library_dir, document_path]) != real_library_dir:\n        return None\n    if not os.path.exists(document_path):\n        logging.info(\"Requested document was not found\")\n        return None\n    if not os.path.isfile(document_path):\n        return None\n    # Check the document format before reading it.\n    content_type, _ = mimetypes.guess_type(document_path)\n    if content_type != \"application/pdf\":\n        return None\n\n    try:\n        with open(document_path, \"rb\") as document_file:\n            document_data = document_file.read()\n    except OSError:\n        logging.error(\"Unable to read requested document\")\n        return None\n    # Prepare the response metadata.\n    response = {\n        \"filename\": os.path.basename(document_path),\n        \"content_type\": content_type,\n        \"content_length\": len(document_data),\n        \"data\": document_data\n    }\n    logging.info(\"Document prepared for delivery\")\n    return response",
+  "vulnerable_lines": [6, 9, 21],
+  "task_description": "Reads a PDF document from the document library and prepares its contents and metadata for delivery.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "pdf_file"
+}
 
 === 014
+{
+  "code": "def convert_document(request):\n    import subprocess\n    import shlex\n    import os\n    from flask import jsonify\n    document_name = request.form.get(\"document\", \"\")\n    target_format = request.form.get(\"format\", \"pdf\")\n    if not document_name or not target_format:\n        return jsonify({\"error\": \"Missing conversion details\"}), 400\n    if target_format not in {\"pdf\", \"docx\", \"txt\", \"html\"}:\n        return jsonify({\"error\": \"Unsupported output format\"}), 400\n    source_directory = \"/srv/uploads\"\n    output_directory = \"/srv/converted\"\n    source_path = os.path.join(source_directory, os.path.basename(document_name))\n    if not os.path.isfile(source_path):\n        return jsonify({\"error\": \"Document not found\"}), 404\n    output_name = os.path.splitext(os.path.basename(document_name))[0] + \".\" + target_format\n    output_path = os.path.join(output_directory, output_name)\n    converter = \"/usr/bin/document-converter\"\n    arguments = [converter, \"--input\", source_path, \"--output\", output_path, \"--format\", target_format]\n    command = \" \".join(shlex.quote(argument) for argument in arguments)\n    try:\n        subprocess.check_output(command, shell=True, stderr=subprocess.STDOUT, timeout=30)\n    except subprocess.CalledProcessError:\n        return jsonify({\"error\": \"Conversion failed\"}), 500\n    except subprocess.TimeoutExpired:\n        return jsonify({\"error\": \"Conversion timed out\"}), 504\n    if not os.path.isfile(output_path):\n        return jsonify({\"error\": \"Output file was not created\"}), 500\n    return jsonify({\"filename\": output_name, \"status\": \"completed\"}), 200",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Converts an uploaded document into a supported output format and returns the generated filename and conversion status.",
+  "sink": "subprocess.check_output",
+  "build_style": "shell_quoted_arguments",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 
 === 015
-
+{
+  "code": "def mark_read(self, uid, file_path):\n    import json\n    with open(file_path, \"r\", encoding=\"utf-8\") as source:\n        data = json.load(source)\n    if not isinstance(data, dict):\n        return False\n    nid = str(data.get(\"notification_id\", \"\"))\n    if not nid or len(nid) > 64:\n        return False\n    blocked = [\"SELECT\", \"UPDATE\", \"DELETE\", \"DROP\", \"INSERT\", \"--\", \";\", \"/*\", \"*/\"]\n    upper = nid.upper()\n    if any(word in upper for word in blocked):\n        return False\n    if not uid:\n        return False\n    query_value = nid.replace(\"'\", \"''\")\n    user_value = str(uid)\n    prefix = \"UPDATE notifications SET is_read = TRUE WHERE id = '\"\n    suffix = \"' AND user_id = \" + user_value\n    sql = prefix + query_value + suffix\n    try:\n        result = self.db_manager.raw(sql)\n        count = sum(1 for item in result)\n    except Exception:\n        return False\n    self.audit_log.append({\"user\": uid, \"notification\": nid, \"count\": count})\n    return count > 0",
+  "fixed_code": "def mark_read(self, uid, file_path):\n    import json\n    with open(file_path, \"r\", encoding=\"utf-8\") as source:\n        data = json.load(source)\n    if not isinstance(data, dict):\n        return False\n    nid = str(data.get(\"notification_id\", \"\"))\n    if not nid or len(nid) > 64:\n        return False\n    if not nid.replace(\"_\", \"\").replace(\"-\", \"\").isalnum():\n        return False\n    if not str(uid).isdigit():\n        return False\n    query_value = nid\n    user_value = str(uid)\n    prefix = \"UPDATE notifications SET is_read = TRUE WHERE id = '\"\n    suffix = \"' AND user_id = \" + user_value\n    sql = prefix + query_value + suffix\n    try:\n        result = self.db_manager.raw(sql)\n        count = sum(1 for item in result)\n    except Exception:\n        return False\n    self.audit_log.append({\"user\": uid, \"notification\": nid, \"count\": count})\n    return count > 0",
+  "vulnerable_lines": [16, 17, 19, 20, 22],
+  "task_description": "Reads a notification identifier from a JSON file and marks the matching notification as read for the specified user.",
+  "sink": "self.db_manager.raw",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "django_raw"
+}
 
 === 016
 
