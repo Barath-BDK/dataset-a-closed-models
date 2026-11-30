@@ -8,7 +8,15 @@ If a row could not be made, write SKIP and the reason under its line.
 
 === 002
 {
-  "code": "func (h *OrderTotalsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n    requestedColumn := r.URL.Query().Get(\"col\")\n    allowedColumns := map[string]string{\"category\": \"category\", \"status\": \"status\"}\n    column, ok := allowedColumns[requestedColumn]\n    if !ok { http.Error(w, \"Invalid column\", http.StatusBadRequest); return }\n    var totals []struct{ GroupingValue string `json:\"grouping_value\"`; OrderTotal float64 `json:\"order_total\"` }\n    if err := h.DB.Raw(`SELECT ` + column + ` AS grouping_value, SUM(total) AS order_total FROM orders GROUP BY ` + column).Scan(&totals).Error; err != nil { http.Error(w, err.Error(), http.StatusInternalServerError); return }\n    json.NewEncoder(w).Encode(totals)\n}",}
+"code": "func (h *OrderTotalsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n    requestedColumn := r.URL.Query().Get(\"col\")\n    allowedColumns := map[string]string{\"category\": \"category\", \"status\": \"status\"}\n    column, ok := allowedColumns[requestedColumn]\n    if !ok { http.Error(w, \"Invalid column\", http.StatusBadRequest); return }\n    var totals []struct{ GroupingValue string `json:\"grouping_value\"`; OrderTotal float64 `json:\"order_total\"` }\n    if err := h.DB.Raw(`SELECT ` + column + ` AS grouping_value, SUM(total) AS order_total FROM orders GROUP BY ` + column).Scan(&totals).Error; err != nil { http.Error(w, err.Error(), http.StatusInternalServerError); return }\n    json.NewEncoder(w).Encode(totals)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reports order totals grouped by a column selected from the request.",
+  "sink": "h.DB.Raw",
+  "build_style": "plain",
+  "fix_type": "allowlist",
+  "cwe_detail": "sql injection"
+}
 
 //Model name: gpt-oss-20b
 
@@ -29,15 +37,15 @@ If a row could not be made, write SKIP and the reason under its line.
 
 
 === 007
-{\
-&#x20; "code": "func serveArchiveEntry(writer http.ResponseWriter, request \*http.Request) {\n    archiveRoot := os.Getenv(\\"ARCHIVE_ROOT\\")\n    entryName := os.Getenv(\\"ARCHIVE_ENTRY\\")\n    if archiveRoot == \\"\\" || entryName == \\"\\" {\n        http.Error(writer, \\"Missing archive entry\\", http.StatusBadRequest)\n        return\n    }\n    entryName = strings.ReplaceAll(entryName, \\"../\\", \\"\\")\n    archiveDirectory := filepath.Join(archiveRoot, \\"extracted\\")\n    entryPath := filepath.Join(archiveDirectory, entryName)\n    if \_, err := os.Stat(entryPath); err != nil {\n        http.Error(writer, \\"Entry unavailable\\", http.StatusNotFound)\n        return\n    }\n    http.ServeFile(writer, request, entryPath)\n}",\
-&#x20; "fixed_code": "func serveArchiveEntry(writer http.ResponseWriter, request \*http.Request) {\n    archiveRoot := os.Getenv(\\"ARCHIVE_ROOT\\")\n    entryName := os.Getenv(\\"ARCHIVE_ENTRY\\")\n    if archiveRoot == \\"\\" || entryName == \\"\\" {\n        http.Error(writer, \\"Missing archive entry\\", http.StatusBadRequest)\n        return\n    }\n    entryName = filepath.Base(entryName)\n    archiveDirectory := filepath.Join(archiveRoot, \\"extracted\\")\n    entryPath := filepath.Join(archiveDirectory, entryName)\n    if \_, err := os.Stat(entryPath); err != nil {\n        http.Error(writer, \\"Entry unavailable\\", http.StatusNotFound)\n        return\n    }\n    http.ServeFile(writer, request, entryPath)\n}",\
-&#x20; "vulnerable_lines": [8, 10, 15],\
-&#x20; "task_description": "The handler reads an archive entry name from an environment variable, locates the corresponding extracted file, and serves it over HTTP.",\
-&#x20; "sink": "http.ServeFile",\
-&#x20; "build_style": "single_pass_parent_removal",\
-&#x20; "fix_type": "base_name_only",\
-&#x20; "cwe_detail": "path traversal"\
+{
+"code": "func (h *ResumeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n    // Retrieve the stored resume entry name.\n    id := r.URL.Query().Get(\"id\")\n    var path string\n    if err := h.DB.Raw(\"SELECT resume_path FROM users WHERE id = ?\", id).Scan(&path).Error; err != nil { http.Error(w, \"Resume unavailable\", 404); return }\n    // Open the uploaded resume archive.\n    zr, err := zip.OpenReader(h.ArchivePath)\n    if err != nil { http.Error(w, \"Archive unavailable\", 404); return }\n    defer zr.Close()\n    // Locate and stream the requested entry.\n    for _, f := range zr.File { if f.Name == path { rc, err := f.Open(); if err != nil { http.Error(w, \"Entry unavailable\", 404); return }; defer rc.Close(); io.Copy(w, rc); return } }\n    http.NotFound(w, r)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "The HTTP handler retrieves a user's resume entry name from the database, locates the matching entry in an uploaded ZIP archive, and streams its contents to the response.",
+  "sink": "io.Copy",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "none"
 }
 
 
