@@ -50,7 +50,16 @@ If a row could not be made, write SKIP and the reason under its line.
 
 
 === 008
-
+{
+"code": "func (h *Handler) fetchResume(w http.ResponseWriter, r *http.Request) {\n\tvar name, entry string\n\tif err := h.DB.QueryRow(\"SELECT resume_path, entry_name FROM users WHERE id = ?\", r.URL.Query().Get(\"id\")).Scan(&name, &entry); err != nil { http.NotFound(w, r); return }\n\t// Open the archive under the upload folder.\n\tz, err := zip.OpenReader(filepath.Join(h.UploadDir, filepath.Base(name)))\n\tif err != nil { http.NotFound(w, r); return }\n\tdefer z.Close()\n\t// Read and return the requested archive entry.\n\tif data, err := fs.ReadFile(z, entry); err == nil { w.Write(data) } else { http.NotFound(w, r) }\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves a user's stored resume archive and reads the specified entry into the HTTP response.",
+  "sink": "fs.ReadFile",
+  "build_style": "plain",
+  "fix_type": "base_name_only",
+  "cwe_detail": "path traversal"
+}
 
 === 009
 
