@@ -168,35 +168,115 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "shell"
 }
 === 016
-
-
+{
+  "code": "std::string makeNonce() {\n    std::default_random_engine eng(std::random_device{}());\n    std::uniform_int_distribution<int> dist(0, 255);\n    const char* tbl = \"0123456789abcdef\";\n    std::string nonce;\n    nonce.reserve(32);\n    for (int i = 0; i < 16; ++i) {\n        unsigned char b = static_cast<unsigned char>(dist(eng));\n        nonce.push_back(tbl[b >> 4]);\n        nonce.push_back(tbl[b & 0x0f]);\n    }\n    std::string header;\n    header.reserve(64);\n    header += \"Content-Security-Policy: script-src 'nonce-\";\n    header += nonce;\n    header += \"'\";\n    std::string result;\n    result.reserve(header.size());\n    for (char c : header) {\n        if (c != '\\r' && c != '\\n') {\n            result.push_back(c);\n        }\n    }\n    return result;\n}",
+  "fixed_code": "std::string makeNonce() {\n    std::array<unsigned char, 16> bytes{};\n    if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) {\n        throw std::runtime_error(\"Nonce generation failed\");\n    }\n    const char* tbl = \"0123456789abcdef\";\n    std::string nonce;\n    nonce.reserve(32);\n    for (unsigned char b : bytes) {\n        nonce.push_back(tbl[b >> 4]);\n        nonce.push_back(tbl[b & 0x0f]);\n    }\n    std::string header;\n    header.reserve(64);\n    header += \"Content-Security-Policy: script-src 'nonce-\";\n    header += nonce;\n    header += \"'\";\n    std::string result;\n    result.reserve(header.size());\n    for (char c : header) {\n        if (c != '\\r' && c != '\\n') {\n            result.push_back(c);\n        }\n    }\n    return result;\n}",
+  "vulnerable_lines": [2, 3, 8],
+  "task_description": "The function generates a nonce value and constructs a Content-Security-Policy header containing that value.",
+  "sink": "dist(eng)",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "std::default_random_engine"
+}
 === 017
-
-
+{
+  "code": "void handleRecoveryPhrase(const Request& request, Response& response) {\n    // Available words for generating a wallet recovery phrase.\n    static const std::vector<std::string> words = {\n        \"apple\", \"bridge\", \"candle\", \"desert\", \"eagle\",\n        \"forest\", \"garden\", \"harbor\", \"island\", \"jungle\",\n        \"kitten\", \"lemon\"\n    };\n    std::vector<std::string> phrase;\n    // Select twelve words for the recovery phrase.\n    for (int index = 0; index < 12; ++index) {\n        int wordIndex = std::rand() % words.size();\n        phrase.push_back(words[wordIndex]);\n    }\n    std::string result;\n    for (const auto& word : phrase) {\n        if (!result.empty()) result += \" \";\n        result += word;\n    }\n    response.setBody(result);\n}",
+  "fixed_code": "void handleRecoveryPhrase(const Request& request, Response& response) {\n    // Available words for generating a wallet recovery phrase.\n    static const std::vector<std::string> words = {\n        \"apple\", \"bridge\", \"candle\", \"desert\", \"eagle\",\n        \"forest\", \"garden\", \"harbor\", \"island\", \"jungle\",\n        \"kitten\", \"lemon\"\n    };\n    std::vector<std::string> phrase;\n    // Select twelve words for the recovery phrase.\n    for (int index = 0; index < 12; ++index) {\n        uint32_t wordIndex;\n        uint32_t threshold = -static_cast<uint32_t>(words.size()) % static_cast<uint32_t>(words.size());\n        do {\n            unsigned char bytes[4];\n            if (RAND_bytes(bytes, sizeof(bytes)) != 1) throw std::runtime_error(\"Random generation failed\");\n            wordIndex = (static_cast<uint32_t>(bytes[0]) << 24) | (static_cast<uint32_t>(bytes[1]) << 16) | (static_cast<uint32_t>(bytes[2]) << 8) | bytes[3];\n        } while (wordIndex < threshold);\n        phrase.push_back(words[wordIndex % words.size()]);\n    }\n    std::string result;\n    for (const auto& word : phrase) {\n        if (!result.empty()) result += \" \";\n        result += word;\n    }\n    response.setBody(result);\n}",
+  "vulnerable_lines": [11, 12],
+  "task_description": "The function generates a twelve-word wallet recovery phrase and returns it in the HTTP response.",
+  "sink": "std::rand()",
+  "build_style": "modulo",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "rand"
+}
 === 018
-
-
+{
+  "code": "bool delBm(int argc, char* argv[], MYSQL* db) {\n    if (argc < 3 || db == nullptr) {\n        return false;\n    }\n    if (mysql_ping(db) != 0) {\n        return false;\n    }\n    std::string uid = argv[1];\n    std::string title = argv[2];\n    if (uid.empty() || title.empty()) {\n        return false;\n    }\n    std::string sql = \"DELETE FROM bookmarks WHERE user_id = \" + uid + \" AND title = '\" + title + \"'\";\n    if (mysql_query(db, sql.c_str()) != 0) {\n        std::cerr << mysql_error(db) << std::endl;\n        return false;\n    }\n    my_ulonglong n = mysql_affected_rows(db);\n    if (n == static_cast<my_ulonglong>(-1)) {\n        std::cerr << mysql_error(db) << std::endl;\n        return false;\n    }\n    if (n == 0) {\n        std::cout << \"No matching bookmarks found\" << std::endl;\n        return true;\n    }\n    std::cout << \"Deleted \" << n << \" bookmark(s)\" << std::endl;\n    return true;\n}",
+  "fixed_code": "bool delBm(int argc, char* argv[], MYSQL* db) {\n    if (argc < 3 || db == nullptr) {\n        return false;\n    }\n    if (mysql_ping(db) != 0) {\n        return false;\n    }\n    std::string uid = argv[1];\n    std::string title = argv[2];\n    if (uid.empty() || title.empty()) {\n        return false;\n    }\n    if (uid.find_first_not_of(\"0123456789\") != std::string::npos) return false;\n    std::string esc(title.size() * 2 + 1, '\\0');\n    unsigned long len = mysql_real_escape_string(db, esc.data(), title.c_str(), static_cast<unsigned long>(title.size()));\n    esc.resize(len);\n    std::string sql = \"DELETE FROM bookmarks WHERE user_id = \" + uid + \" AND title = '\" + esc + \"'\";\n    if (mysql_query(db, sql.c_str()) != 0) {\n        std::cerr << mysql_error(db) << std::endl;\n        return false;\n    }\n    my_ulonglong n = mysql_affected_rows(db);\n    if (n == static_cast<my_ulonglong>(-1)) {\n        std::cerr << mysql_error(db) << std::endl;\n        return false;\n    }\n    if (n == 0) {\n        std::cout << \"No matching bookmarks found\" << std::endl;\n        return true;\n    }\n    std::cout << \"Deleted \" << n << \" bookmark(s)\" << std::endl;\n    return true;\n}",
+  "vulnerable_lines": [13, 14],
+  "task_description": "Deletes a user's saved bookmarks whose titles match values supplied through command-line arguments.",
+  "sink": "mysql_query(db, sql.c_str())",
+  "build_style": "concatenation",
+  "fix_type": "digits_only_and_mysql_real_escape_string",
+  "cwe_detail": "MySQL DELETE query using command-line user ID and bookmark title"
+}
 === 019
-
-
+{
+  "code": "void handleJobRequest(const Request& request, Response& response) {\n    // Define the scripts available to background workers.\n    const std::map<std::string, QString> allowedJobs = {\n        {\"daily_report\", \"/opt/app/jobs/daily_report.sh\"},\n        {\"data_export\", \"/opt/app/jobs/data_export.sh\"},\n        {\"cache_refresh\", \"/opt/app/jobs/cache_refresh.sh\"}\n    };\n\n    // Resolve the requested name against the configured job list.\n    std::string requestedJob = request.query(\"script\");\n    auto jobEntry = allowedJobs.find(requestedJob);\n    if (jobEntry == allowedJobs.end()) {\n        response.setStatus(400);\n        response.setBody(\"Unknown job name\");\n        return;\n    }\n\n    // Pass the selected executable directly to the process API.\n    QProcess process;\n    process.setProgram(jobEntry->second);\n    process.setWorkingDirectory(\"/opt/app/jobs\");\n    process.setProcessChannelMode(QProcess::SeparateChannels);\n    process.startDetached();\n\n    if (process.error() != QProcess::UnknownError) {\n        response.setStatus(500);\n        response.setBody(\"Job could not be started\");\n        return;\n    }\n\n    response.setStatus(202);\n    response.setBody(\"Background job started\");\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request by selecting a configured background script by name and starting it as a detached process.",
+  "sink": "process.startDetached()",
+  "build_style": "command_from_fixed_map",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 020
-
-
+{
+  "code": "bool delBm(QSqlDatabase db, int uid, const QString& title) {\n    if (!db.isOpen() || uid <= 0 || title.isEmpty()) {\n        return false;\n    }\n\n    QSqlQuery cfg(db);\n    cfg.prepare(\"SELECT bookmark_table FROM user_preferences WHERE user_id = :uid\");\n    cfg.bindValue(\":uid\", uid);\n    if (!cfg.exec()) {\n        qWarning() << cfg.lastError().text();\n        return false;\n    }\n    if (!cfg.next()) {\n        return false;\n    }\n\n    QString tbl = cfg.value(0).toString();\n    if (tbl.isEmpty()) {\n        return false;\n    }\n\n    QSqlQuery del(db);\n    QString key = tbl.trimmed();\n    QString sql = QString(\"DELETE FROM %1 WHERE user_id = :uid AND title = :title\").arg(key);\n    del.prepare(sql);\n    del.bindValue(\":uid\", uid);\n    del.bindValue(\":title\", title);\n    if (!del.exec()) {\n        qWarning() << del.lastError().text();\n        return false;\n    }\n\n    int removed = del.numRowsAffected();\n    if (removed < 0) {\n        return false;\n    }\n\n    QSqlQuery log(db);\n    log.prepare(\"UPDATE user_preferences SET last_cleanup = CURRENT_TIMESTAMP WHERE user_id = :uid\");\n    log.bindValue(\":uid\", uid);\n    if (!log.exec()) {\n        qWarning() << log.lastError().text();\n        return false;\n    }\n\n    qInfo() << \"Removed bookmarks:\" << removed;\n    return true;\n}",
+  "fixed_code": "bool delBm(QSqlDatabase db, int uid, const QString& title) {\n    if (!db.isOpen() || uid <= 0 || title.isEmpty()) {\n        return false;\n    }\n\n    QSqlQuery cfg(db);\n    cfg.prepare(\"SELECT bookmark_table FROM user_preferences WHERE user_id = :uid\");\n    cfg.bindValue(\":uid\", uid);\n    if (!cfg.exec()) {\n        qWarning() << cfg.lastError().text();\n        return false;\n    }\n    if (!cfg.next()) {\n        return false;\n    }\n\n    QString tbl = cfg.value(0).toString();\n    if (tbl != \"bookmarks\" && tbl != \"archived_bookmarks\") {\n        return false;\n    }\n\n    QSqlQuery del(db);\n    QString key = tbl;\n    QString sql = QString(\"DELETE FROM %1 WHERE user_id = :uid AND title = :title\").arg(key);\n    del.prepare(sql);\n    del.bindValue(\":uid\", uid);\n    del.bindValue(\":title\", title);\n    if (!del.exec()) {\n        qWarning() << del.lastError().text();\n        return false;\n    }\n\n    int removed = del.numRowsAffected();\n    if (removed < 0) {\n        return false;\n    }\n\n    QSqlQuery log(db);\n    log.prepare(\"UPDATE user_preferences SET last_cleanup = CURRENT_TIMESTAMP WHERE user_id = :uid\");\n    log.bindValue(\":uid\", uid);\n    if (!log.exec()) {\n        qWarning() << log.lastError().text();\n        return false;\n    }\n\n    qInfo() << \"Removed bookmarks:\" << removed;\n    return true;\n}",
+  "vulnerable_lines": [17, 23, 24, 25],
+  "task_description": "Deletes a user's saved bookmarks matching a supplied title using the table identifier retrieved from database preferences.",
+  "sink": "del.prepare(sql)",
+  "build_style": "bound_but_input_identifier",
+  "fix_type": "allow_list",
+  "cwe_detail": "CWE-89: the database-derived table identifier is interpolated into the SQL statement even though the user ID and title are bound parameters; SQL identifiers cannot be protected by binding them as values, so the table name must be restricted to an explicit allow-list."
+}
 === 021
-
-
+{
+  "code": "std::string readSharedSnippet(const std::string& snippetName) {\n    // Shared snippets are stored in a dedicated application directory.\n    const std::filesystem::path baseDirectory = \"/var/app/shared_snippets\";\n    std::error_code errorCode;\n    std::filesystem::path canonicalBase = std::filesystem::canonical(baseDirectory, errorCode);\n    if (errorCode || !std::filesystem::is_directory(canonicalBase)) {\n        return {};\n    }\n    // Resolve the requested file before opening it.\n    std::filesystem::path requestedPath(snippetName);\n    if (requestedPath.empty() || requestedPath.is_absolute()) {\n        return {};\n    }\n    for (const auto& component : requestedPath) {\n        if (component == \"..\" || component == \".\") {\n            return {};\n        }\n    }\n    std::filesystem::path candidate = canonicalBase / requestedPath;\n    std::filesystem::path canonicalFile = std::filesystem::canonical(candidate, errorCode);\n    if (errorCode || !std::filesystem::is_regular_file(canonicalFile)) {\n        return {};\n    }\n    std::filesystem::path relativePath = canonicalFile.lexically_relative(canonicalBase);\n    if (relativePath.empty() || relativePath.is_absolute()) {\n        return {};\n    }\n    for (const auto& component : relativePath) {\n        if (component == \"..\") {\n            return {};\n        }\n    }\n    // Read the file using the resolved path.\n    FILE* file = std::fopen(canonicalFile.string().c_str(), \"rb\");\n    if (file == nullptr) {\n        return {};\n    }\n    std::string contents;\n    char buffer[4096];\n    size_t bytesRead = 0;\n    while ((bytesRead = std::fread(buffer, 1, sizeof(buffer), file)) > 0) {\n        contents.append(buffer, bytesRead);\n    }\n    bool readFailed = std::ferror(file) != 0;\n    std::fclose(file);\n    if (readFailed) {\n        return {};\n    }\n    return contents;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "The function reads and returns the contents of a named shared snippet file from the application's snippet directory.",
+  "sink": "std::fopen",
+  "build_style": "canonical_path_resolution",
+  "fix_type": "",
+  "cwe_detail": "fopen"
+}
 === 022
-
-
+{
+  "code": "auto downloadPage = [](const NetworkMessage& message) {\n    // Read the requested page address from the network message.\n    std::string pageAddress = message.getPayload();\n    // Build the download command using the supplied address.\n    std::string downloadCommand = \"curl -L \" + pageAddress;\n    // Start the download client and wait for completion.\n    boost::process::child download(downloadCommand, boost::process::shell);\n    download.wait();\n    return download.exit_code();\n};",
+  "fixed_code": "auto downloadPage = [](const NetworkMessage& message) {\n    // Read the requested page address from the network message.\n    std::string pageAddress = message.getPayload();\n    // Check the address against approved HTTPS hosts.\n    const std::regex allowedAddress(R\"(^https://(www\\.example\\.com|docs\\.example\\.com)(/[^\\s]*)?$)\");\n    if (!std::regex_match(pageAddress, allowedAddress)) return 1;\n    // Pass the address as a separate argument without a shell.\n    boost::process::child download(\"curl\", boost::process::args({\"-L\", \"--\", pageAddress}));\n    download.wait();\n    return download.exit_code();\n};",
+  "vulnerable_lines": [3, 5, 7],
+  "task_description": "The callback receives a network message containing a web page address and downloads the requested page using a command-line client.",
+  "sink": "boost::process::child",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "Boost.Process shell command"
+}
 === 023
-
-
+{
+  "code": "auto makeState = []() {\n    std::array<unsigned char, 32> bytes{};\n    if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) {\n        throw std::runtime_error(\"State generation failed\");\n    }\n    std::string state;\n    static const char* hex = \"0123456789abcdef\";\n    for (unsigned char b : bytes) {\n        state.push_back(hex[b >> 4]);\n        state.push_back(hex[b & 15]);\n    }\n    return state;\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "The callback generates a cryptographically random OAuth state value for a login redirect.",
+  "sink": "RAND_bytes",
+  "build_style": "cryptographic_random_bytes_hex_encoding",
+  "fix_type": "",
+  "cwe_detail": "OAuth state generated using OpenSSL RAND_bytes"
+}
 === 024
-
-
+{
+  "code": "int installTheme(int argc, char** argv) {\n    if (argc < 2) {\n        std::cerr << \"Usage: theme_installer <package>\\n\";\n        return 1;\n    }\n    std::filesystem::path inputPath(argv[1]);\n    std::string packageName = inputPath.filename().string();\n    if (packageName.empty() || packageName == \".\" || packageName == \"..\") {\n        return 1;\n    }\n    if (inputPath.extension() != \".zip\") {\n        std::cerr << \"Unsupported package format\\n\";\n        return 1;\n    }\n    const std::filesystem::path themeDirectory = \"/var/app/themes\";\n    std::error_code errorCode;\n    std::filesystem::create_directories(themeDirectory, errorCode);\n    if (errorCode) {\n        return 1;\n    }\n    std::filesystem::path archivePath = themeDirectory / packageName;\n    std::ifstream source(argv[1], std::ios::binary);\n    if (!source.is_open()) {\n        return 1;\n    }\n    std::ofstream destination(archivePath, std::ios::binary | std::ios::trunc);\n    if (!destination.is_open()) {\n        return 1;\n    }\n    char buffer[8192];\n    while (source.read(buffer, sizeof(buffer)) || source.gcount() > 0) {\n        destination.write(buffer, source.gcount());\n        if (!destination.good()) {\n            destination.close();\n            source.close();\n            std::filesystem::remove(archivePath, errorCode);\n            return 1;\n        }\n    }\n    source.close();\n    destination.close();\n    if (source.bad() || destination.fail()) {\n        std::filesystem::remove(archivePath, errorCode);\n        return 1;\n    }\n    std::cout << \"Theme package copied: \" << packageName << '\\n';\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "The function accepts a theme package path from command-line arguments, extracts its base name, and copies the package into the themes directory.",
+  "sink": "std::ofstream",
+  "build_style": "base_name_only",
+  "fix_type": "",
+  "cwe_detail": "filename path component"
+}
 === 025
-
-
+{
+  "code": "int rmWish(sqlite3* db, const char* arg) {\n    // Convert the command-line product identifier to an integer.\n    char* end = nullptr;\n    long id = std::strtol(arg, &end, 10);\n    if (end == arg || *end != '\\0' || id <= 0 || id > INT_MAX) return 1;\n    // Remove the matching wishlist entry.\n    std::string sql = \"DELETE FROM wishlist WHERE product_id = \" + std::to_string(id);\n    return sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "The function converts a command-line product identifier to an integer and removes the corresponding entry from a wishlist database.",
+  "sink": "sqlite3_exec",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "sqlite3 C API"
+}
 === 026
 
 
