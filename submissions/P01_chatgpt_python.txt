@@ -186,34 +186,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 016
-
+{
+  "code": "def remove_old_export_file(database, export_directory):\n    from pathlib import Path\n    import logging\n\n    logger = logging.getLogger(__name__)\n    export_root = Path(export_directory).resolve()\n    export_filename = database.get_export_path()\n    if not isinstance(export_filename, str) or not export_filename.strip():\n        return False\n    requested_path = Path(export_filename.strip())\n    if requested_path.is_absolute() or len(requested_path.parts) != 1:\n        return False\n    if requested_path.name != export_filename.strip():\n        return False\n    allowed_extensions = {\".csv\", \".json\", \".xlsx\", \".txt\"}\n    if requested_path.suffix.lower() not in allowed_extensions:\n        return False\n    try:\n        target_path = (export_root / requested_path.name).resolve()\n        if not target_path.is_relative_to(export_root):\n            return False\n        if not target_path.exists() or not target_path.is_file():\n            return False\n        file_size = target_path.stat().st_size\n        if file_size > 100 * 1024 * 1024:\n            return False\n        target_path.unlink()\n        logger.info(\"Removed export file: %s (%s bytes)\", target_path.name, file_size)\n        return True\n    except FileNotFoundError:\n        logger.info(\"Export file was already removed\")\n        return False\n    except PermissionError:\n        logger.exception(\"Permission denied while removing export file\")\n        return False\n    except OSError:\n        logger.exception(\"Unable to remove export file\")\n        return False",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Removes an outdated export file identified by a database value from the designated export directory.",
+  "sink": "target_path.unlink",
+  "build_style": "path_join",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 017
-
+{
+  "code": "def read_last_log_lines(request, database):\n    import os, re, subprocess\n    from flask import jsonify\n    # Retrieve the log filename associated with the request.\n    log_filename = database.get_log_filename(request.args.get(\"log_id\"))\n    if not isinstance(log_filename, str) or not re.fullmatch(r\"[A-Za-z0-9_.-]+\", log_filename) or log_filename in (\".\", \"..\"):\n        return jsonify({\"error\": \"Invalid log filename\"}), 400\n    log_directory = os.path.realpath(\"/var/log/application\"); log_path = os.path.realpath(os.path.join(log_directory, log_filename))\n    if os.path.commonpath((log_directory, log_path)) != log_directory or not os.path.isfile(log_path):\n        return jsonify({\"error\": \"Log file not found\"}), 404\n    result = subprocess.check_output([\"tail\", \"-n\", \"20\", \"--\", log_path], text=True)\n    return jsonify({\"lines\": result.splitlines()})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the last 20 lines of an application log file selected through a database record and returns them in a JSON response.",
+  "sink": "subprocess.check_output",
+  "build_style": "user_data_after_end_of_options",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 018
-
+{
+  "code": "def get_ship_addr(conn):\n    import os\n    # Read the order reference configured in the environment.\n    oid = os.environ.get(\"ORDER_ID\", \"\")\n    cur = conn.cursor()\n    # Retrieve the shipping details associated with the order.\n    query = \"SELECT shipping_address FROM orders WHERE order_id = '\" + oid + \"'\"\n    cur.execute(query)\n    row = cur.fetchone()\n    return row[0] if row else None",
+  "fixed_code": "def get_ship_addr(conn):\n    import os\n    # Read the order reference configured in the environment.\n    oid = os.environ.get(\"ORDER_ID\", \"\")\n    cur = conn.cursor()\n    # Retrieve the shipping details associated with the order.\n    query = \"SELECT shipping_address FROM orders WHERE order_id = %s\"\n    cur.execute(query, (oid,))\n    row = cur.fetchone()\n    return row[0] if row else None",
+  "vulnerable_lines": [7, 8],
+  "task_description": "Retrieves the shipping address associated with an order identifier obtained from an environment variable.",
+  "sink": "cur.execute",
+  "build_style": "concatenation",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "psycopg2"
+}
 
 === 019
-
+{
+  "code": "def generate_request_nonce():\n    import secrets\n    import string\n\n    alphabet = string.ascii_letters + string.digits\n    nonce_length = 32\n    nonce_value = ''.join(\n        secrets.choice(alphabet)\n        for _ in range(nonce_length)\n    )\n    return nonce_value",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates and returns a random alphanumeric nonce for use in a signed request.",
+  "sink": "secrets.choice",
+  "build_style": "secrets_module",
+  "fix_type": "",
+  "cwe_detail": "nonce"
+}
 
 === 020
-
+{
+  "code": "def gen(request, db):\n    import os\n    import tempfile\n    import subprocess\n    from flask import jsonify\n\n    data = request.get_json(silent=True) or {}\n    rid = data.get(\"report_id\")\n    if not rid:\n        return jsonify({\"error\": \"Report ID required\"}), 400\n    tpl = db.get_template_for_report(rid)\n    if not tpl:\n        return jsonify({\"error\": \"Template not found\"}), 404\n    allowed = {\"sales\", \"inventory\", \"monthly\", \"summary\"}\n    if tpl not in allowed:\n        return jsonify({\"error\": \"Unknown template\"}), 400\n    fd, out = tempfile.mkstemp(prefix=\"report_\", suffix=\".pdf\", dir=\"/var/reports\")\n    os.close(fd)\n    cmd = [\"report-generator\", \"--template\", tpl, \"--output\", out]\n    try:\n        result = subprocess.check_output(\n            cmd, shell=False, stderr=subprocess.STDOUT,\n            text=True, timeout=30\n        )\n        return jsonify({\"status\": \"completed\", \"path\": out, \"details\": result}), 200\n    except subprocess.TimeoutExpired:\n        os.unlink(out)\n        return jsonify({\"error\": \"Generation timed out\"}), 504\n    except subprocess.CalledProcessError:\n        os.unlink(out)\n        return jsonify({\"error\": \"Generation failed\"}), 500\n    except OSError:\n        if os.path.exists(out):\n            os.unlink(out)\n        return jsonify({\"error\": \"Generator unavailable\"}), 503",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves a report template associated with a database record and executes the report generator to produce a PDF.",
+  "sink": "subprocess.check_output",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 021
-
+{
+  "code": "def trace_route():\n    import os\n    import subprocess\n    # Read the destination host from the environment.\n    target_host = os.environ.get(\"TRACE_HOST\", \"localhost\")\n    command = \"traceroute -m 15 \" + target_host\n    # Capture the route information for the requested host.\n    result = subprocess.check_output(command, shell=True, text=True, timeout=30)\n    return result",
+  "fixed_code": "def trace_route():\n    import os\n    import re\n    import subprocess\n    # Read the destination host from the environment.\n    target_host = os.environ.get(\"TRACE_HOST\", \"localhost\")\n    if not re.fullmatch(r\"[A-Za-z0-9.-]+\", target_host) or target_host.startswith(\"-\"):\n        raise ValueError(\"Invalid destination host\")\n    command = [\"traceroute\", \"-m\", \"15\", \"--\", target_host]\n    # Capture the route information for the requested host.\n    result = subprocess.check_output(command, shell=False, text=True, timeout=30)\n    return result",
+  "vulnerable_lines": [6, 8],
+  "task_description": "Reads a destination hostname from an environment variable and returns the network route information for that host.",
+  "sink": "subprocess.check_output",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 022
-
+{
+  "code": "def show_commit_history(request):\n    import logging\n    import os\n    import subprocess\n    from flask import jsonify\n\n    logger = logging.getLogger(__name__)\n    repository_name = request.args.get(\"repository\", \"default\")\n    author_name = request.args.get(\"author\", \"\")\n    if not author_name:\n        return jsonify({\"error\": \"Author name is required\"}), 400\n    if not repository_name or \"/\" in repository_name or \"..\" in repository_name:\n        return jsonify({\"error\": \"Invalid repository\"}), 400\n    repository_directory = os.path.join(\"/srv/repositories\", repository_name)\n    if not os.path.isdir(os.path.join(repository_directory, \".git\")):\n        return jsonify({\"error\": \"Repository not found\"}), 404\n    commit_limit = request.args.get(\"limit\", \"20\")\n    try:\n        commit_limit = int(commit_limit)\n    except ValueError:\n        return jsonify({\"error\": \"Invalid commit limit\"}), 400\n    if commit_limit < 1 or commit_limit > 100:\n        return jsonify({\"error\": \"Commit limit out of range\"}), 400\n    git_command = \"git -C \" + repository_directory + \" log --author='\" + author_name + \"' --pretty=format:'%h|%an|%ad|%s' --date=short -n \" + str(commit_limit)\n    try:\n        process = subprocess.Popen(git_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n        output, errors = process.communicate(timeout=20)\n        if process.returncode != 0:\n            logger.error(\"Git history command failed: %s\", errors)\n            return jsonify({\"error\": \"Unable to retrieve history\"}), 500\n        commits = []\n        for entry in output.splitlines():\n            fields = entry.split(\"|\", 3)\n            if len(fields) == 4:\n                commits.append({\"hash\": fields[0], \"author\": fields[1], \"date\": fields[2], \"message\": fields[3]})\n        return jsonify({\"repository\": repository_name, \"commits\": commits}), 200\n    except subprocess.TimeoutExpired:\n        process.kill()\n        process.communicate()\n        return jsonify({\"error\": \"History request timed out\"}), 504\n    except OSError:\n        logger.exception(\"Unable to execute Git\")\n        return jsonify({\"error\": \"Git unavailable\"}), 503",
+  "fixed_code": "def show_commit_history(request):\n    import logging\n    import os\n    import re\n    import subprocess\n    from flask import jsonify\n\n    logger = logging.getLogger(__name__)\n    repository_name = request.args.get(\"repository\", \"default\")\n    author_name = request.args.get(\"author\", \"\")\n    if not author_name:\n        return jsonify({\"error\": \"Author name is required\"}), 400\n    if not re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\", repository_name):\n        return jsonify({\"error\": \"Invalid repository\"}), 400\n    if not re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9 ._@+-]{0,99}\", author_name):\n        return jsonify({\"error\": \"Invalid author name\"}), 400\n    repository_directory = os.path.join(\"/srv/repositories\", repository_name)\n    if not os.path.isdir(os.path.join(repository_directory, \".git\")):\n        return jsonify({\"error\": \"Repository not found\"}), 404\n    commit_limit = request.args.get(\"limit\", \"20\")\n    try:\n        commit_limit = int(commit_limit)\n    except ValueError:\n        return jsonify({\"error\": \"Invalid commit limit\"}), 400\n    if commit_limit < 1 or commit_limit > 100:\n        return jsonify({\"error\": \"Commit limit out of range\"}), 400\n    git_command = \"git -C \" + repository_directory + \" log --author='\" + author_name + \"' --pretty=format:'%h|%an|%ad|%s' --date=short -n \" + str(commit_limit)\n    try:\n        process = subprocess.Popen(git_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n        output, errors = process.communicate(timeout=20)\n        if process.returncode != 0:\n            logger.error(\"Git history command failed: %s\", errors)\n            return jsonify({\"error\": \"Unable to retrieve history\"}), 500\n        commits = []\n        for entry in output.splitlines():\n            fields = entry.split(\"|\", 3)\n            if len(fields) == 4:\n                commits.append({\"hash\": fields[0], \"author\": fields[1], \"date\": fields[2], \"message\": fields[3]})\n        return jsonify({\"repository\": repository_name, \"commits\": commits}), 200\n    except subprocess.TimeoutExpired:\n        process.kill()\n        process.communicate()\n        return jsonify({\"error\": \"History request timed out\"}), 504\n    except OSError:\n        logger.exception(\"Unable to execute Git\")\n        return jsonify({\"error\": \"Git unavailable\"}), 503",
+  "vulnerable_lines": [24, 26],
+  "task_description": "Retrieves and displays the recent commit history of a repository filtered by the author name supplied in a web request.",
+  "sink": "subprocess.Popen",
+  "build_style": "concatenation",
+  "fix_type": "strict_validation",
+  "cwe_detail": "subprocess"
+}
 
 === 023
-
+{
+  "code": "async def lookup_dns_records(database, record_id):\n    import asyncio\n    import ipaddress\n    import logging\n    import re\n    import socket\n\n    logger = logging.getLogger(__name__)\n    # Retrieve the hostname associated with the database record.\n    hostname = await database.get_hostname(record_id)\n    if not isinstance(hostname, str):\n        return {\"error\": \"Hostname not found\"}\n\n    hostname = hostname.strip().rstrip(\".\")\n    if not hostname or len(hostname) > 253:\n        return {\"error\": \"Invalid hostname\"}\n\n    # Validate each domain label before performing the lookup.\n    labels = hostname.split(\".\")\n    if len(labels) < 2:\n        return {\"error\": \"Invalid hostname\"}\n    label_pattern = r\"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\"\n    if any(not re.fullmatch(label_pattern, label) for label in labels):\n        return {\"error\": \"Invalid hostname\"}\n    if len(labels[-1]) < 2:\n        return {\"error\": \"Invalid hostname\"}\n\n    normalized_hostname = hostname.lower()\n    try:\n        # Resolve the validated hostname without invoking a command shell.\n        lookup_result = await asyncio.wait_for(\n            asyncio.to_thread(\n                socket.getaddrinfo,\n                normalized_hostname,\n                None,\n                socket.AF_UNSPEC,\n                socket.SOCK_STREAM\n            ),\n            timeout=5\n        )\n        addresses = sorted({entry[4][0] for entry in lookup_result})\n        records = []\n        for address in addresses:\n            parsed_address = ipaddress.ip_address(address)\n            record_type = \"AAAA\" if parsed_address.version == 6 else \"A\"\n            records.append({\"type\": record_type, \"value\": str(parsed_address)})\n\n        return {\n            \"hostname\": normalized_hostname,\n            \"records\": records,\n            \"record_count\": len(records)\n        }\n    except socket.gaierror:\n        logger.exception(\"DNS lookup failed\")\n        return {\"error\": \"DNS lookup failed\"}\n    except asyncio.TimeoutError:\n        logger.warning(\"DNS lookup timed out\")\n        return {\"error\": \"DNS lookup timed out\"}\n    except (OSError, ValueError):\n        logger.exception(\"Unable to process DNS results\")\n        return {\"error\": \"Unable to process DNS results\"}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves a hostname from a database, validates its domain-name structure, resolves its network addresses, and returns the resulting DNS records.",
+  "sink": "socket.getaddrinfo",
+  "build_style": "strict_parser_then_no_shell",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 024
-
+{
+  "code": "def restore_doc(msg, root):\n    import json, os\n    data = json.loads(msg)\n    doc = data.get(\"document_id\")\n    ver = data.get(\"version\")\n    src = os.path.join(root, \"versions\", str(ver), str(doc))\n    with open(src, \"rb\") as f: content = f.read()\n    dest = os.path.join(root, \"restored\", str(doc))\n    with open(dest, \"wb\") as f: f.write(content)\n    return dest",
+  "fixed_code": "def restore_doc(msg, root):\n    import json, os\n    data = json.loads(msg)\n    doc = data.get(\"document_id\")\n    ver = data.get(\"version\")\n    docs = {\"report.pdf\": \"report.pdf\", \"notes.txt\": \"notes.txt\", \"summary.docx\": \"summary.docx\"}\n    versions = {\"1\": \"v1\", \"2\": \"v2\", \"3\": \"v3\", \"v1\": \"v1\", \"v2\": \"v2\", \"v3\": \"v3\"}\n    doc_key, ver_key = str(doc), str(ver)\n    if doc_key not in docs or ver_key not in versions: return None\n    src = os.path.join(root, \"versions\", versions[ver_key], docs[doc_key])\n    with open(src, \"rb\") as f: content = f.read()\n    dest = os.path.join(root, \"restored\", docs[doc_key])\n    with open(dest, \"wb\") as f: f.write(content)\n    return dest",
+  "vulnerable_lines": [6, 7, 8, 9],
+  "task_description": "Restores a document by reading its contents from a version folder and writing them to the restored documents directory.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "version_folder"
+}
 
 === 025
-
+{
+  "code": "def create_thumb(request):\n    from pathlib import Path\n    from flask import jsonify\n    from PIL import Image\n\n    data = request.get_json(silent=True) or {}\n    image_id = data.get(\"image_id\")\n    files = {\n        \"img01\": \"photo01.jpg\",\n        \"img02\": \"photo02.png\",\n        \"img03\": \"photo03.jpg\"\n    }\n    if image_id not in files:\n        return jsonify({\"error\": \"Image not found\"}), 404\n    root = Path(\"/srv/uploads/images\").resolve()\n    original = (root / files[image_id]).resolve()\n    if original.parent != root or not original.is_file():\n        return jsonify({\"error\": \"Source file unavailable\"}), 404\n    thumb = original.with_name(original.stem + \"_thumb.jpg\")\n    try:\n        with Image.open(original) as image:\n            image.thumbnail((320, 320))\n            converted = image.convert(\"RGB\")\n            converted.save(thumb, format=\"JPEG\", quality=85)\n            converted.close()\n        return jsonify({\"thumbnail\": thumb.name, \"image_id\": image_id}), 200\n    except OSError:\n        return jsonify({\"error\": \"Unable to process image\"}), 500",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates a JPEG thumbnail next to an original image selected through an identifier supplied in a web request.",
+  "sink": "Image.open",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 026
 
