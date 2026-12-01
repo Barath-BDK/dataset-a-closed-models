@@ -62,25 +62,87 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 009
-
-
+{
+"code": "func (h *Handler) uploadKey(response http.ResponseWriter, request *http.Request) {\n\t// Upload keys expire quickly to limit their lifetime.\n\tconst keyLifetime = 10 * time.Minute\n\tconst alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tconst keyLength = 32\n\n\t// Generate random bytes for the upload key.\n\trandomValue := make([]byte, keyLength)\n\tfor index := range randomValue {\n\t\trandomValue[index] = alphabet[rand.Intn(len(alphabet))]\n\t}\n\n\t// Hash the generated value before storing it.\n\thashedValue := sha256.Sum256(randomValue)\n\tuploadKey := hex.EncodeToString(hashedValue[:])\n\n\t// Store the key and its expiration timestamp.\n\texpiresAt := time.Now().Add(keyLifetime)\n\th.Mu.Lock()\n\th.Keys[uploadKey] = expiresAt\n\th.Mu.Unlock()\n\n\tresponse.Header().Set(\"Content-Type\", \"application/json\")\n\tresponse.WriteHeader(http.StatusCreated)\n\tjson.NewEncoder(response).Encode(map[string]interface{}{\n\t\t\"upload_key\": uploadKey,\n\t\t\"expires_at\": expiresAt.Format(time.RFC3339),\n\t\t\"expires_in\": int(keyLifetime.Seconds()),\n\t})\n}",
+  "fixed_code": "func (h *Handler) uploadKey(response http.ResponseWriter, request *http.Request) {\n\t// Upload keys expire quickly to limit their lifetime.\n\tconst keyLifetime = 10 * time.Minute\n\tconst alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tconst keyLength = 32\n\n\t// Generate random bytes for the upload key.\n\trandomValue := make([]byte, keyLength)\n\tfor index := range randomValue {\n\t\tcandidate, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(len(alphabet))))\n\t\tif err != nil {\n\t\t\thttp.Error(response, \"key generation failed\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\trandomValue[index] = alphabet[candidate.Int64()]\n\t}\n\n\t// Hash the generated value before storing it.\n\thashedValue := sha256.Sum256(randomValue)\n\tuploadKey := hex.EncodeToString(hashedValue[:])\n\n\t// Store the key and its expiration timestamp.\n\texpiresAt := time.Now().Add(keyLifetime)\n\th.Mu.Lock()\n\th.Keys[uploadKey] = expiresAt\n\th.Mu.Unlock()\n\n\tresponse.Header().Set(\"Content-Type\", \"application/json\")\n\tresponse.WriteHeader(http.StatusCreated)\n\tjson.NewEncoder(response).Encode(map[string]interface{}{\n\t\t\"upload_key\": uploadKey,\n\t\t\"expires_at\": expiresAt.Format(time.RFC3339),\n\t\t\"expires_in\": int(keyLifetime.Seconds()),\n\t})\n}",
+  "vulnerable_lines": [8, 9, 10, 14],
+  "task_description": "Generates a short-lived upload key, stores its expiration time, and returns the key and lifetime information in an HTTP response.",
+  "sink": "rand.Intn",
+  "build_style": "weak_value_hashed",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 === 010
-
+{
+"code": "func (s *Store) ModTime(name string) (time.Time, error) {\n\tif filepath.Ext(name) != \".dat\" { return time.Time{}, errors.New(\"unsupported file type\") }\n\troot := s.Root\n\tif root == \"\" { return time.Time{}, errors.New(\"missing storage root\") }\n\tri, err := os.Stat(root)\n\tif err != nil { return time.Time{}, err }\n\tif !ri.IsDir() { return time.Time{}, errors.New(\"storage root is not a directory\") }\n\tp := filepath.Join(root, name)\n\tf, err := os.Open(p)\n\tif err != nil { return time.Time{}, err }\n\tdefer f.Close()\n\ti, err := f.Stat()\n\tif err != nil { return time.Time{}, err }\n\treturn i.ModTime(), nil\n}",
+  "fixed_code": "func (s *Store) ModTime(name string) (time.Time, error) {\n\tif filepath.Ext(name) != \".dat\" { return time.Time{}, errors.New(\"unsupported file type\") }\n\troot := s.Root\n\tif root == \"\" { return time.Time{}, errors.New(\"missing storage root\") }\n\tri, err := os.Stat(root)\n\tif err != nil { return time.Time{}, err }\n\tif !ri.IsDir() { return time.Time{}, errors.New(\"storage root is not a directory\") }\n\tmapped, ok := s.Allow[name]\n\tif !ok { return time.Time{}, errors.New(\"file not found\") }\n\tp := filepath.Join(root, mapped)\n\tf, err := os.Open(p)\n\tif err != nil { return time.Time{}, err }\n\tdefer f.Close()\n\ti, err := f.Stat()\n\tif err != nil { return time.Time{}, err }\n\treturn i.ModTime(), nil\n}",
+  "vulnerable_lines": [8, 9],
+  "task_description": "Returns the modification time of a stored data file identified by its filename.",
+  "sink": "os.Open",
+  "build_style": "extension_check_only",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "path traversal"
+}
 
 === 011
-
+{
+"code": "func findCustomer(database *sql.DB) (string, error) {\n\targuments := os.Args[1:]\n\tif len(arguments) < 1 { return \"\", errors.New(\"email required\") }\n\tvar id int\n\tvar name string\n\tvar email string\n\terr := database.QueryRow(\"SELECT id, name, email FROM customers WHERE email = ?\", arguments[0]).Scan(&id, &name, &email)\n\tif err != nil { return \"\", err }\n\treturn name, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Finds a customer record by email address supplied as a command-line argument.",
+  "sink": "database.QueryRow",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "sql injection"
+}
 
 === 012
-
+{
+"code": "func (h *Handler) findMembers(response http.ResponseWriter, request *http.Request) {\n\tteamRole := request.URL.Query().Get(\"role\")\n\tfor _, keyword := range []string{\"SELECT\", \"UNION\", \"DROP\", \"--\", \";\"} {\n\t\tif strings.Contains(strings.ToUpper(teamRole), keyword) { http.Error(response, \"invalid role\", http.StatusBadRequest); return }\n\t}\n\tvar members []map[string]interface{}\n\tquery := \"SELECT * FROM members WHERE team_role = '\" + teamRole + \"'\"\n\terr := h.DB.Raw(query).Scan(&members).Error\n\tif err != nil { http.Error(response, \"query failed\", http.StatusInternalServerError); return }\n\tresponse.Header().Set(\"Content-Type\", \"application/json\")\n\tjson.NewEncoder(response).Encode(members)\n}",
+  "fixed_code": "func (h *Handler) findMembers(response http.ResponseWriter, request *http.Request) {\n\tteamRole := request.URL.Query().Get(\"role\")\n\tfor _, keyword := range []string{\"SELECT\", \"UNION\", \"DROP\", \"--\", \";\"} {\n\t\tif strings.Contains(strings.ToUpper(teamRole), keyword) { http.Error(response, \"invalid role\", http.StatusBadRequest); return }\n\t}\n\tvar members []map[string]interface{}\n\tquery := \"SELECT * FROM members WHERE team_role = ?\"\n\terr := h.DB.Raw(query, teamRole).Scan(&members).Error\n\tif err != nil { http.Error(response, \"query failed\", http.StatusInternalServerError); return }\n\tresponse.Header().Set(\"Content-Type\", \"application/json\")\n\tjson.NewEncoder(response).Encode(members)\n}",
+  "vulnerable_lines": [2, 7, 8],
+  "task_description": "Finds and returns members assigned to a specified team role from a web request.",
+  "sink": "h.DB.Raw",
+  "build_style": "keyword_blocklist",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
 
 === 013
-
+{
+"code": "func addUserToGroup() error {\n\t// Read the account and group names from command-line arguments.\n\targuments := os.Args[1:]\n\tif len(arguments) < 2 {\n\t\treturn fmt.Errorf(\"usage: tool username groupname\")\n\t}\n\tusername := arguments[0]\n\tgroupName := arguments[1]\n\tif username == \"\" || groupName == \"\" {\n\t\treturn fmt.Errorf(\"username and group are required\")\n\t}\n\t// Pass each value as an independent process argument.\n\tcommand := exec.Command(\"usermod\", \"-aG\", groupName, username)\n\toutput, err := command.CombinedOutput()\n\tif err != nil {\n\t\treturn fmt.Errorf(\"group update failed: %s: %w\", output, err)\n\t}\n\treturn nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Adds a user specified through command-line arguments to a system group and returns any command execution error.",
+  "sink": "exec.Command",
+  "build_style": "argument_list_with_user_data",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 014
-
+{
+"code": "func readUploadedFileText(request *http.Request, uploadDirectory string) (string, error) {\n\tif request.Method != http.MethodGet {\n\t\treturn \"\", fmt.Errorf(\"unsupported request method\")\n\t}\n\tfileName := request.URL.Query().Get(\"file\")\n\tif fileName == \"\" {\n\t\treturn \"\", fmt.Errorf(\"file name is required\")\n\t}\n\tfilePath := filepath.Join(uploadDirectory, fileName)\n\tcontents, err := os.ReadFile(filePath)\n\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"unable to read uploaded file: %w\", err)\n\t}\n\tif !utf8.Valid(contents) {\n\t\treturn \"\", fmt.Errorf(\"uploaded file is not valid text\")\n\t}\n\treturn string(contents), nil\n}",
+  "fixed_code": "func readUploadedFileText(request *http.Request, uploadDirectory string) (string, error) {\n\tif request.Method != http.MethodGet {\n\t\treturn \"\", fmt.Errorf(\"unsupported request method\")\n\t}\n\tfileName := request.URL.Query().Get(\"file\")\n\tif fileName == \"\" {\n\t\treturn \"\", fmt.Errorf(\"file name is required\")\n\t}\n\tallowedFiles := map[string]string{\"profile.txt\": \"profile.txt\", \"notes.txt\": \"notes.txt\", \"report.txt\": \"report.txt\"}\n\tmappedName, exists := allowedFiles[fileName]\n\tif !exists {\n\t\treturn \"\", fmt.Errorf(\"file is not available\")\n\t}\n\tfilePath := filepath.Join(uploadDirectory, mappedName)\n\tcontents, err := os.ReadFile(filePath)\n\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"unable to read uploaded file: %w\", err)\n\t}\n\tif !utf8.Valid(contents) {\n\t\treturn \"\", fmt.Errorf(\"uploaded file is not valid text\")\n\t}\n\treturn string(contents), nil\n}",
+  "vulnerable_lines": [9, 10],
+  "task_description": "Retrieves the text contents of an uploaded file specified through an HTTP request and returns the contents to the caller.",
+  "sink": "os.ReadFile",
+  "build_style": "plain",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "path traversal"
+}
 
 === 015
-
+{
+"code": "func readPingAverage() (float64, error) {\n\t// Read the fixed ping report.\n\tsummary, err := os.ReadFile(\"ping_summary.txt\")\n\tif err != nil { return 0, err }\n\t// Extract the average response time.\n\tmatches := regexp.MustCompile(`= [0-9.]+/([0-9.]+)/`).FindStringSubmatch(string(summary))\n\tif len(matches) < 2 { return 0, fmt.Errorf(\"average time not found\") }\n\taverage, _ := strconv.ParseFloat(matches[1], 64)\n\tif len(os.Args) > 1 && os.Args[1] == \"-ms\" { return average, nil }\n\treturn average / 1000, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a fixed ping summary report and returns its average response time in milliseconds or seconds based on the command-line argument.",
+  "sink": "os.ReadFile",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 016
 
