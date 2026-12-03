@@ -69,7 +69,16 @@ If a row could not be made, write SKIP and the reason under its line.
 {"code":"std::string make_remember_token() {\n    std::random_device rd;\n    std::uniform_int_distribution<int> dist(0, 15);\n    std::string tok;\n    tok.reserve(32);\n    const char *hex = \"0123456789abcdef\";\n    for (int i = 0; i < 32; ++i) {\n        tok.push_back(hex[dist(rd)]);\n    }\n    return tok;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Generates a 32-character hexadecimal token suitable for a remember-me cookie value.","sink":"","build_style":"none","fix_type":"","cwe_detail":"none"}
 
 === 008
-{"code": "std::string CreateVaultKey() {\n    // Build a 32-character key for the local vault\n    std::string key;\n    const char alphabet[] = \"0123456789abcdefghijklmnopqrstuv\";\n    for (int index = 0; index < 32; ++index) {\n        int letter_index = rand() % 32;\n        key.push_back(alphabet[letter_index]);\n    }\n    return key;\n}", "fixed_code": "std::string CreateVaultKey() {\n    // Build a 32-character key for the local vault\n    std::string key;\n    const char alphabet[] = \"0123456789abcdefghijklmnopqrstuv\";\n    unsigned char random_byte = 0;\n    for (int index = 0; index < 32; ++index) {\n        if (!RAND_bytes(&random_byte, 1)) {\n            throw std::runtime_error(\"random source failure\");\n        }\n        int letter_index = random_byte & 31;\n        key.push_back(alphabet[letter_index]);\n    }\n    return key;\n}", "vulnerable_lines": [6, 7], "task_description": "Generates a 32-character encryption key for a local vault using a character alphabet.", "sink": "rand", "build_style": "modulo", "fix_type": "secure_bytes_encoded", "cwe_detail": "rand"}
+{
+  "code": "void exportSpreadsheet(const std::string& requestedName, const std::string& content)\n{\n    // Build the requested file path inside the exports folder.\n    std::filesystem::path exportPath = std::filesystem::path(\"exports\") / requestedName;\n\n    // Write the spreadsheet content to the file.\n    std::ofstream spreadsheet(exportPath);\n    if (!spreadsheet.is_open())\n    {\n        return;\n    }\n    spreadsheet << content;\n    spreadsheet.close();\n}",
+  "fixed_code": "void exportSpreadsheet(const std::string& requestedName, const std::string& content)\n{\n    // Build the requested file path inside the exports folder.\n    std::filesystem::path exportDirectory = std::filesystem::weakly_canonical(\"exports\");\n    std::filesystem::path exportPath = std::filesystem::weakly_canonical(exportDirectory / requestedName);\n    auto relativePath = exportPath.lexically_relative(exportDirectory);\n    if (relativePath.empty() || relativePath.begin()->string() == \"..\")\n    {\n        return;\n    }\n\n    // Write the spreadsheet content to the file.\n    std::ofstream spreadsheet(exportPath);\n    if (!spreadsheet.is_open())\n    {\n        return;\n    }\n    spreadsheet << content;\n    spreadsheet.close();\n}",
+  "vulnerable_lines": [4, 7],
+  "task_description": "Writes spreadsheet content to a file under a requested name inside the exports folder.",
+  "sink": "std::ofstream",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "std::filesystem"
+}
 
 === 009
 {
