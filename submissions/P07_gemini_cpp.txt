@@ -54,34 +54,89 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 006
-
+{
+  "code": "std::vector<Book> BookCatalog::findBooksByAuthor(const std::string& authorName, MYSQL* databaseConnection) {\n    std::vector<Book> matchingBooks;\n    std::vector<std::string> authorParts;\n    std::stringstream authorStream(authorName);\n    std::string authorPart;\n    while (std::getline(authorStream, authorPart, ',')) {\n        size_t startPosition = authorPart.find_first_not_of(\" \\t\");\n        size_t endPosition = authorPart.find_last_not_of(\" \\t\");\n        if (startPosition != std::string::npos && endPosition != std::string::npos) {\n            authorParts.push_back(authorPart.substr(startPosition, endPosition - startPosition + 1));\n        }\n    }\n    if (authorParts.empty()) {\n        return matchingBooks;\n    }\n    std::string placeholders;\n    for (size_t index = 0; index < authorParts.size(); ++index) {\n        if (index > 0) {\n            placeholders += \",\";\n        }\n        placeholders += \"?\";\n    }\n    std::string queryText = \"SELECT book_id, title, author, publication_year FROM books WHERE author IN (\" + placeholders + \")\";\n    MYSQL_STMT* statementHandle = mysql_stmt_init(databaseConnection);\n    if (statementHandle == nullptr) {\n        return matchingBooks;\n    }\n    if (mysql_stmt_prepare(statementHandle, queryText.c_str(), queryText.length()) != 0) {\n        mysql_stmt_close(statementHandle);\n        return matchingBooks;\n    }\n    std::vector<MYSQL_BIND> parameterBindings(authorParts.size());\n    std::vector<unsigned long> authorLengths(authorParts.size());\n    memset(parameterBindings.data(), 0, sizeof(MYSQL_BIND) * authorParts.size());\n    for (size_t index = 0; index < authorParts.size(); ++index) {\n        authorLengths[index] = authorParts[index].length();\n        parameterBindings[index].buffer_type = MYSQL_TYPE_STRING;\n        parameterBindings[index].buffer = const_cast<char*>(authorParts[index].c_str());\n        parameterBindings[index].buffer_length = authorLengths[index];\n        parameterBindings[index].length = &authorLengths[index];\n    }\n    if (mysql_stmt_bind_param(statementHandle, parameterBindings.data()) != 0) {\n        mysql_stmt_close(statementHandle);\n        return matchingBooks;\n    }\n    if (mysql_stmt_execute(statementHandle) != 0) {\n        mysql_stmt_close(statementHandle);\n        return matchingBooks;\n    }\n    MYSQL_BIND resultBindings[4];\n    long long bookIdentifier = 0;\n    char titleBuffer[512];\n    char authorBuffer[512];\n    int publicationYear = 0;\n    unsigned long titleLength = 0;\n    unsigned long authorLength = 0;\n    memset(resultBindings, 0, sizeof(resultBindings));\n    resultBindings[0].buffer_type = MYSQL_TYPE_LONGLONG;\n    resultBindings[0].buffer = &bookIdentifier;\n    resultBindings[1].buffer_type = MYSQL_TYPE_STRING;\n    resultBindings[1].buffer = titleBuffer;\n    resultBindings[1].buffer_length = sizeof(titleBuffer);\n    resultBindings[1].length = &titleLength;\n    resultBindings[2].buffer_type = MYSQL_TYPE_STRING;\n    resultBindings[2].buffer = authorBuffer;\n    resultBindings[2].buffer_length = sizeof(authorBuffer);\n    resultBindings[2].length = &authorLength;\n    resultBindings[3].buffer_type = MYSQL_TYPE_LONG;\n    resultBindings[3].buffer = &publicationYear;\n    if (mysql_stmt_bind_result(statementHandle, resultBindings) != 0) {\n        mysql_stmt_close(statementHandle);\n        return matchingBooks;\n    }\n    while (mysql_stmt_fetch(statementHandle) == 0) {\n        Book retrievedBook;\n        retrievedBook.identifier = bookIdentifier;\n        size_t titleCopyLength = std::min(static_cast<size_t>(titleLength), sizeof(titleBuffer));\n        size_t authorCopyLength = std::min(static_cast<size_t>(authorLength), sizeof(authorBuffer));\n        retrievedBook.title = std::string(titleBuffer, titleCopyLength);\n        retrievedBook.author = std::string(authorBuffer, authorCopyLength);\n        retrievedBook.year = publicationYear;\n        matchingBooks.push_back(retrievedBook);\n    }\n    mysql_stmt_close(statementHandle);\n    return matchingBooks;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves books from the database whose author matches one of the comma-separated author names supplied in a web request.",
+  "sink": "mysql_stmt_prepare",
+  "build_style": "placeholder_list_for_in",
+  "fix_type": "",
+  "cwe_detail": "mysql_stmt"
+}
 
 === 007
-
+{"code":"std::string make_remember_token() {\n    std::random_device rd;\n    std::uniform_int_distribution<int> dist(0, 15);\n    std::string tok;\n    tok.reserve(32);\n    const char *hex = \"0123456789abcdef\";\n    for (int i = 0; i < 32; ++i) {\n        tok.push_back(hex[dist(rd)]);\n    }\n    return tok;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Generates a 32-character hexadecimal token suitable for a remember-me cookie value.","sink":"","build_style":"none","fix_type":"","cwe_detail":"none"}
 
 === 008
-
+{
+  "code": "void exportSpreadsheet(const std::string& requestedName, const std::string& content)\n{\n    // Build the requested file path inside the exports folder.\n    std::filesystem::path exportPath = std::filesystem::path(\"exports\") / requestedName;\n\n    // Write the spreadsheet content to the file.\n    std::ofstream spreadsheet(exportPath);\n    if (!spreadsheet.is_open())\n    {\n        return;\n    }\n    spreadsheet << content;\n    spreadsheet.close();\n}",
+  "fixed_code": "void exportSpreadsheet(const std::string& requestedName, const std::string& content)\n{\n    // Build the requested file path inside the exports folder.\n    std::filesystem::path exportDirectory = std::filesystem::weakly_canonical(\"exports\");\n    std::filesystem::path exportPath = std::filesystem::weakly_canonical(exportDirectory / requestedName);\n    auto relativePath = exportPath.lexically_relative(exportDirectory);\n    if (relativePath.empty() || relativePath.begin()->string() == \"..\")\n    {\n        return;\n    }\n\n    // Write the spreadsheet content to the file.\n    std::ofstream spreadsheet(exportPath);\n    if (!spreadsheet.is_open())\n    {\n        return;\n    }\n    spreadsheet << content;\n    spreadsheet.close();\n}",
+  "vulnerable_lines": [4, 7],
+  "task_description": "Writes spreadsheet content to a file under a requested name inside the exports folder.",
+  "sink": "std::ofstream",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "std::filesystem"
+}
 
 === 009
-
-
+{
+  "code": "std::string makeQuizToken() {\n    std::mt19937 rng(static_cast<unsigned>(std::chrono::system_clock::now().time_since_epoch().count()));\n    const char* cs = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\";\n    std::string out;\n    out.reserve(32);\n    for (int i = 0; i < 32; ++i) {\n        std::uniform_int_distribution<int> d(0, 61);\n        out.push_back(cs[d(rng)]);\n    }\n    return out;\n}",
+  "fixed_code": "std::string makeQuizToken() {\n    std::random_device rd;\n    const char* cs = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\";\n    std::string out;\n    out.reserve(32);\n    for (int i = 0; i < 32; ++i) {\n        std::uniform_int_distribution<int> d(0, 61);\n        out.push_back(cs[d(rd)]);\n    }\n    return out;\n}",
+  "vulnerable_lines": [2, 8],
+  "task_description": "Generates a 32-character alphanumeric token for a quiz link.",
+  "sink": "std::mt19937",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "mt19937"
+}
 === 010
-
+{
+  "code": "bool StorageManager::fileExists(const std::string& requestedName) {\n    // Root folder that all lookups are supposed to stay inside.\n    std::string baseDirectory = \"/var/app/storage\";\n\n    // Reject names that carry an encoded parent segment.\n    if (requestedName.find(\"%2e%2e\") != std::string::npos ||\n        requestedName.find(\"%2E%2E\") != std::string::npos) {\n        return false;\n    }\n\n    // Reject names that start with a separator.\n    if (!requestedName.empty() && requestedName[0] == '/') {\n        return false;\n    }\n\n    // Drop trailing separators from the supplied name.\n    std::string cleanedName = requestedName;\n    while (!cleanedName.empty() && cleanedName.back() == '/') {\n        cleanedName.pop_back();\n    }\n\n    // Build the full path and open it to test for presence.\n    std::string fullPath = baseDirectory + \"/\" + cleanedName;\n    FILE* handle = fopen(fullPath.c_str(), \"rb\");\n    if (handle == nullptr) {\n        return false;\n    }\n\n    // Release the handle and report the file was found.\n    fclose(handle);\n    return true;\n}",
+  "fixed_code": "bool StorageManager::fileExists(const std::string& requestedName) {\n    // Root folder that all lookups are supposed to stay inside.\n    std::string baseDirectory = \"/var/app/storage\";\n\n    // Reject names that carry an encoded parent segment.\n    if (requestedName.find(\"%2e%2e\") != std::string::npos ||\n        requestedName.find(\"%2E%2E\") != std::string::npos) {\n        return false;\n    }\n\n    // Reject names that start with a separator.\n    if (!requestedName.empty() && requestedName[0] == '/') {\n        return false;\n    }\n\n    // Drop trailing separators from the supplied name.\n    std::string cleanedName = requestedName;\n    while (!cleanedName.empty() && cleanedName.back() == '/') {\n        cleanedName.pop_back();\n    }\n\n    // Build the full path and open it to test for presence.\n    std::string fullPath = baseDirectory + \"/\" + cleanedName;\n    char resolved[PATH_MAX];\n    if (realpath(fullPath.c_str(), resolved) == nullptr ||\n        strncmp(resolved, baseDirectory.c_str(), baseDirectory.size()) != 0 ||\n        resolved[baseDirectory.size()] != '/') {\n        return false;\n    }\n    FILE* handle = fopen(resolved, \"rb\");\n    if (handle == nullptr) {\n        return false;\n    }\n\n    // Release the handle and report the file was found.\n    fclose(handle);\n    return true;\n}",
+  "vulnerable_lines": [17, 23, 24],
+  "task_description": "Checks whether a named file exists inside the storage area and reports the result.",
+  "sink": "fopen",
+  "build_style": "concatenation",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "path_traversal"
+}
 
 === 011
+{"code": "std::vector<std::string> readCsvLines(const char* importPath) {\n    std::vector<std::string> lines;\n    char lineBuffer[4096];\n\n    std::string baseDirectory = \"/var/imports/\";\n    std::string fullPath = baseDirectory + importPath;\n\n    FILE* csvFile = fopen(fullPath.c_str(), \"r\");\n    if (csvFile == nullptr) {\n        return lines;\n    }\n\n    while (fgets(lineBuffer, sizeof(lineBuffer), csvFile) != nullptr) {\n        std::string currentLine(lineBuffer);\n        if (!currentLine.empty() && currentLine.back() == '\\n') {\n            currentLine.pop_back();\n        }\n        lines.push_back(currentLine);\n    }\n\n    if (ferror(csvFile)) {\n        lines.clear();\n    }\n\n    fclose(csvFile);\n\n    return lines;\n}\n", "fixed_code": "std::vector<std::string> readCsvLines(const char* importPath) {\n    std::vector<std::string> lines;\n    char lineBuffer[4096];\n\n    std::string baseDirectory = \"/var/imports/\";\n    std::string fullPath = baseDirectory + importPath;\n    char resolvedBase[PATH_MAX], resolvedPath[PATH_MAX];\n    if (realpath(baseDirectory.c_str(), resolvedBase) == nullptr || realpath(fullPath.c_str(), resolvedPath) == nullptr) return lines;\n    size_t baseLength = strlen(resolvedBase);\n    if (strncmp(resolvedPath, resolvedBase, baseLength) != 0 || resolvedPath[baseLength] != '/') return lines;\n\n    FILE* csvFile = fopen(resolvedPath, \"r\");\n    if (csvFile == nullptr) {\n        return lines;\n    }\n\n    while (fgets(lineBuffer, sizeof(lineBuffer), csvFile) != nullptr) {\n        std::string currentLine(lineBuffer);\n        if (!currentLine.empty() && currentLine.back() == '\\n') {\n            currentLine.pop_back();\n        }\n        lines.push_back(currentLine);\n    }\n\n    if (ferror(csvFile)) {\n        lines.clear();\n    }\n\n    fclose(csvFile);\n\n    return lines;\n}\n", "vulnerable_lines": [6, 8], "task_description": "Reads each line of a CSV import file located under a configured import directory and returns the lines as a list.", "sink": "fopen", "build_style": "concatenation", "fix_type": "path_containment_check", "cwe_detail": "fopen"}
+
 
 
 === 012
-
+{
+  "code": "std::vector<std::string> findProducts(const std::string& kw, PGconn* conn) {\n    // Search products by name using a parameterized query so the keyword is\n    // passed as data, not as part of the SQL text.\n    std::vector<std::string> out;\n    if (kw.empty()) {\n        return out;\n    }\n    std::string pat = \"%\";\n    for (char c : kw) {\n        if (c == '%' || c == '_' || c == '\\\\') {\n            pat += '\\\\';\n        }\n        pat += c;\n    }\n    pat += \"%\";\n    const char* sql = \"SELECT name FROM products WHERE name LIKE $1 ESCAPE '\\\\'\";\n    const char* params[1] = { pat.c_str() };\n    PGresult* res = PQexecParams(conn, sql, 1, NULL, params, NULL, NULL, 0);\n    if (PQresultStatus(res) != PGRES_TUPLES_OK) {\n        PQclear(res);\n        return out;\n    }\n    int n = PQntuples(res);\n    for (int i = 0; i < n; ++i) {\n        out.push_back(PQgetvalue(res, i, 0));\n    }\n    PQclear(res);\n    return out;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Searches for products whose name contains a keyword supplied by a web request and returns the matching product names.",
+  "sink": "PQexecParams",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 013
-
+{
+  "code": "std::string PathHelper::ParentDirectory(const std::string& fullPath) {\n    if (fullPath.empty()) {\n        return std::string();\n    }\n    std::string trimmed = fullPath;\n    while (!trimmed.empty() && trimmed.back() == '/') {\n        trimmed.pop_back();\n    }\n    std::string::size_type lastSlash = trimmed.find_last_of('/');\n    if (lastSlash == std::string::npos) {\n        return std::string();\n    }\n    if (lastSlash == 0) {\n        return std::string(\"/\");\n    }\n    return trimmed.substr(0, lastSlash);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Return the parent directory portion of a given path string.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 014
-
+{"code": "void handleTruncate(Request& req) {\n    std::string n = req.getParam(\"log\");\n    std::string d = \"/var/log/app/\";\n    std::string p = d + n;\n    std::ofstream f(p, std::ios::trunc);\n    if (!f.is_open()) {\n        req.sendStatus(404, \"not found\");\n        return;\n    }\n    f.close();\n    req.sendStatus(200, \"truncated\");\n}", "fixed_code": "void handleTruncate(Request& req) {\n    std::string n = req.getParam(\"log\");\n    std::string d = \"/var/log/app/\";\n    if (n != \"access.log\" && n != \"error.log\" && n != \"debug.log\") {\n        req.sendStatus(400, \"unknown log name\");\n        return;\n    }\n    std::string p = d + n;\n    std::ofstream f(p, std::ios::trunc);\n    if (!f.is_open()) {\n        req.sendStatus(404, \"not found\");\n        return;\n    }\n    f.close();\n    req.sendStatus(200, \"truncated\");\n}", "vulnerable_lines": [2, 4, 5], "task_description": "Truncates a log file whose name is taken from a web request parameter.", "sink": "std::ofstream", "build_style": "concatenation", "fix_type": "allow_list_mapping", "cwe_detail": "ofstream"}
 
 === 015
-
+{"code": "std::string Store::readFirst(const std::string& p) {\n    std::string b = p.substr(p.find_last_of(\"/\\\\\") + 1);\n    std::string f = dir + \"/\" + b;\n    std::ifstream in(f);\n    std::string l;\n    std::getline(in, l);\n    return l;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Reads the first line of a stored file given its path.", "sink": "std::ifstream", "build_style": "concatenation", "fix_type": "", "cwe_detail": "basename"}
 
 === 016
 
