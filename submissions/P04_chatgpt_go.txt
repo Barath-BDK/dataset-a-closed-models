@@ -145,35 +145,126 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 016
-
+{
+"code": "func runFmt() error {\n\tf := os.Getenv(\"SRC_FILE\")\n\tif f == \"\" {\n\t\treturn fmt.Errorf(\"source file is required\")\n\t}\n\tif filepath.Ext(f) != \".go\" {\n\t\treturn fmt.Errorf(\"unsupported file type\")\n\t}\n\tabs, err := filepath.Abs(f)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := os.Stat(abs); err != nil {\n\t\treturn err\n\t}\n\tcmd := exec.Command(\"gofmt\", \"-w\", \"--\", abs)\n\treturn cmd.Run()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Runs the Go source formatter on a file specified through an environment variable.",
+  "sink": "exec.Command",
+  "build_style": "user_data_after_end_of_options",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 017
+-
 
+{
+"code": "func formatSourceFile(database *sql.DB) error {\n\tvar path string\n\t// Load the source path from the database.\n\tif err := database.QueryRow(\"SELECT source_path FROM source_files WHERE id = ?\", 1).Scan(&path); err != nil {\n\t\treturn err\n\t}\n\tif path == \"\" {\n\t\treturn fmt.Errorf(\"source path is empty\")\n\t}\n\tif filepath.Ext(path) != \".go\" {\n\t\treturn fmt.Errorf(\"unsupported source file\")\n\t}\n\t// Run the formatter on the selected source file.\n\tcommandText := \"gofmt -w \" + path\n\tcommand := exec.Command(\"sh\", \"-c\", commandText)\n\treturn command.Run()\n}",
+  "fixed_code": "func formatSourceFile(database *sql.DB) error {\n\tvar path string\n\t// Load the source path from the database.\n\tif err := database.QueryRow(\"SELECT source_path FROM source_files WHERE id = ?\", 1).Scan(&path); err != nil {\n\t\treturn err\n\t}\n\tif path == \"\" {\n\t\treturn fmt.Errorf(\"source path is empty\")\n\t}\n\tif filepath.Ext(path) != \".go\" {\n\t\treturn fmt.Errorf(\"unsupported source file\")\n\t}\n\tfor _, character := range path {\n\t\tif !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune(\"/._-\", character)) {\n\t\t\treturn fmt.Errorf(\"invalid source path\")\n\t\t}\n\t}\n\t// Run the formatter on the selected source file.\n\tcommand := exec.Command(\"gofmt\", \"-w\", \"--\", path)\n\treturn command.Run()\n}",
+  "vulnerable_lines": [4, 14, 15],
+  "task_description": "Retrieves a Go source file path from a database record and runs the code formatter on that file.",
+  "sink": "exec.Command",
+  "build_style": "plain",
+  "fix_type": "strict_validation",
+  "cwe_detail": "os command injection"
+}
 
 === 018
-
+{
+"code": "func findBooks() error {\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf(\"author name is required\")\n\t}\n\tauthor := os.Args[1]\n\tif strings.TrimSpace(author) == \"\" {\n\t\treturn fmt.Errorf(\"author name is empty\")\n\t}\n\tdb, err := gorm.Open(sqlite.Open(\"library.db\"), &gorm.Config{})\n\tif err != nil {\n\t\treturn err\n\t}\n\tvar rows []map[string]interface{}\n\tquery := \"SELECT id, title FROM books WHERE author = '\" + author + \"'\"\n\tif err := db.Raw(query).Scan(&rows).Error; err != nil {\n\t\treturn err\n\t}\n\tif len(rows) == 0 {\n\t\tfmt.Println(\"No books found\")\n\t\treturn nil\n\t}\n\tfor _, row := range rows {\n\t\tfmt.Printf(\"%v: %v\\n\", row[\"id\"], row[\"title\"])\n\t}\n\treturn nil\n}",
+  "fixed_code": "func findBooks() error {\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf(\"author name is required\")\n\t}\n\tauthor := os.Args[1]\n\tif strings.TrimSpace(author) == \"\" {\n\t\treturn fmt.Errorf(\"author name is empty\")\n\t}\n\tdb, err := gorm.Open(sqlite.Open(\"library.db\"), &gorm.Config{})\n\tif err != nil {\n\t\treturn err\n\t}\n\tvar rows []map[string]interface{}\n\tquery := \"SELECT id, title FROM books WHERE author = ?\"\n\tif err := db.Raw(query, author).Scan(&rows).Error; err != nil {\n\t\treturn err\n\t}\n\tif len(rows) == 0 {\n\t\tfmt.Println(\"No books found\")\n\t\treturn nil\n\t}\n\tfor _, row := range rows {\n\t\tfmt.Printf(\"%v: %v\\n\", row[\"id\"], row[\"title\"])\n\t}\n\treturn nil\n}",
+  "vulnerable_lines": [5, 14, 15],
+  "task_description": "Finds and displays books matching an author name supplied through command-line arguments.",
+  "sink": "db.Raw",
+  "build_style": "plain",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
 
 === 019
-
+{
+"code": "func challengeHandler(w http.ResponseWriter, r *http.Request) {\n\tw.Header().Set(\"Content-Type\", \"text/plain\")\n\tif r.Method != http.MethodPost {\n\t\thttp.Error(w, \"method not allowed\", http.StatusMethodNotAllowed)\n\t\treturn\n\t}\n\t// Set the challenge length.\n\tconst size = 32\n\t// Define the characters used in the challenge.\n\tconst chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tvar challenge strings.Builder\n\t// Generate a challenge for the login handshake.\n\tfor i := 0; i < size; i++ {\n\t\tchallenge.WriteByte(chars[mathrand.Intn(len(chars))])\n\t}\n\tvalue := challenge.String()\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, value)\n}",
+  "fixed_code": "func challengeHandler(w http.ResponseWriter, r *http.Request) {\n\tw.Header().Set(\"Content-Type\", \"text/plain\")\n\tif r.Method != http.MethodPost {\n\t\thttp.Error(w, \"method not allowed\", http.StatusMethodNotAllowed)\n\t\treturn\n\t}\n\t// Set the challenge length.\n\tconst size = 32\n\t// Define the characters used in the challenge.\n\tconst chars = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tvar challenge strings.Builder\n\t// Generate a challenge for the login handshake.\n\tfor i := 0; i < size; i++ {\n\t\tn, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(len(chars))))\n\t\tif err != nil {\n\t\t\thttp.Error(w, \"challenge generation failed\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tchallenge.WriteByte(chars[n.Int64()])\n\t}\n\tvalue := challenge.String()\n\tw.WriteHeader(http.StatusOK)\n\tfmt.Fprintln(w, value)\n}",
+  "vulnerable_lines": [13, 14],
+  "task_description": "Generates and returns a challenge string for a login handshake over an HTTP endpoint.",
+  "sink": "mathrand.Intn",
+  "build_style": "plain",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "weak random generator"
+}
 
 === 020
-
+{
+"code": "func (factory *FixtureFactory) GenerateNames() []string {\n\tfirstNames := []string{\"Alice\", \"Brian\", \"Carla\", \"David\", \"Emma\", \"Frank\", \"Grace\", \"Henry\"}\n\tmiddleNames := []string{\"James\", \"Marie\", \"Lee\", \"Anne\"}\n\tlastNames := []string{\"Miller\", \"Wilson\", \"Taylor\", \"Brown\", \"Clark\", \"Lewis\", \"Walker\", \"Hall\"}\n\tcount := factory.Count\n\tif count < 0 {\n\t\tcount = 0\n\t}\n\tmaxCount := len(firstNames) * len(middleNames) * len(lastNames)\n\tif count > maxCount {\n\t\tcount = maxCount\n\t}\n\tgeneratedNames := make([]string, 0, count)\n\tusedNames := make(map[string]bool)\n\tfor len(generatedNames) < count {\n\t\tfirstIndex := mathrand.Intn(len(firstNames))\n\t\tmiddleIndex := mathrand.Intn(len(middleNames))\n\t\tlastIndex := mathrand.Intn(len(lastNames))\n\t\tfullName := firstNames[firstIndex] + \" \" + middleNames[middleIndex] + \" \" + lastNames[lastIndex]\n\t\tif usedNames[fullName] {\n\t\t\tcontinue\n\t\t}\n\t\tusedNames[fullName] = true\n\t\tgeneratedNames = append(generatedNames, fullName)\n\t}\n\tsort.Strings(generatedNames)\n\treturn generatedNames\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a sorted collection of distinct random full names for test fixtures using a configurable count.",
+  "sink": "mathrand.Intn",
+  "build_style": "ordinary_random_test_data",
+  "fix_type": "",
+  "cwe_detail": "weak random generator"
+}
 
 === 021
-
+{
+"code": "func discountTier(amount float64) string {\n\t// Check the amount against the top discount threshold.\n\tif amount >= 1000 { return \"premium\" }\n\treturn \"standard\"\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Calculates a discount tier based on the purchase amount.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 022
-
+{
+  "code": "func rotateLogs() error {\n    if len(os.Args) < 2 {\n        return fmt.Errorf(\"application name is required\")\n    }\n    app := os.Args[1]\n    root := \"/etc/logrotate.d\"\n    if filepath.IsAbs(app) || filepath.Base(app) != app {\n        return fmt.Errorf(\"invalid application name\")\n    }\n    name := strings.TrimSuffix(app, filepath.Ext(app))\n    cf := filepath.Join(root, name)\n    info, err := os.Stat(cf)\n    if err != nil {\n        return err\n    }\n    if info.IsDir() {\n        return fmt.Errorf(\"configuration path is a directory\")\n    }\n    cmd := exec.Command(\"logrotate\", \"--\", cf)\n    return cmd.Run()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Rotates an application's logs using its corresponding logrotate configuration file.",
+  "sink": "exec.Command",
+  "build_style": "user_data_after_end_of_options",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 023
-
+{
+"code": "func piWorker(samples int, results chan<- float64, waitGroup *sync.WaitGroup) {\n\tdefer waitGroup.Done()\n\t// Handle requests with no samples.\n\tif samples <= 0 {\n\t\tresults <- 0\n\t\treturn\n\t}\n\t// Set the reporting interval to a quarter of the samples, with a minimum of one.\n\treportEvery := samples / 4\n\tif reportEvery < 1 {\n\t\treportEvery = 1\n\t}\n\tinsideCircle := 0\n\tfor sample := 0; sample < samples; sample++ {\n\t\tx := rand.Float64()\n\t\ty := rand.Float64()\n\t\tif x*x+y*y <= 1 {\n\t\t\tinsideCircle++\n\t\t}\n\t\tcompleted := sample + 1\n\t\tif completed%reportEvery == 0 {\n\t\t\tresults <- 4 * float64(insideCircle) / float64(completed)\n\t\t}\n\t}\n\t// Send the final estimate when the last interval is incomplete.\n\tif samples%reportEvery != 0 {\n\t\tresults <- 4 * float64(insideCircle) / float64(samples)\n\t}\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Runs a Monte Carlo simulation in a worker goroutine and periodically sends partial estimates of pi through a channel, including the final estimate.",
+"sink": "rand.Float64",
+"build_style": "ordinary_random_simulation",
+"fix_type": "",
+"cwe_detail": "weak random generator"
+}
 
 === 024
-
+{
+  "code": "func (p *PathInfo) Split() []string {\n\t// Split the stored path using the system path separator.\n\t// Keep empty components in the resulting slice.\n\treturn strings.Split(p.Path, string(filepath.Separator))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Splits the stored path string into individual components and returns them.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 025
-
-
+{
+  "code": "func (manager *PathManager) CountSegments() int {\n\t// Read the stored path value.\n\tpathValue := manager.Path\n\t// Split the path using the system separator.\n\tsegments := strings.Split(pathValue, string(filepath.Separator))\n\tsegmentCount := 0\n\t// Count components that contain characters.\n\tfor _, segment := range segments {\n\t\tif segment == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tsegmentCount++\n\t}\n\t// Return the total number of components.\n\treturn segmentCount\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Counts and returns the non-empty segments in the stored path string.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 026
 
 
