@@ -362,10 +362,28 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 034
-
+{
+  "code": "func backupDir() error {\n\t// Read the source and destination from the environment.\n\tsrc := os.Getenv(\"BACKUP_SOURCE\")\n\tdst := os.Getenv(\"BACKUP_DEST\")\n\tif src == \"\" || dst == \"\" {\n\t\treturn fmt.Errorf(\"backup paths are required\")\n\t}\n\t// Check that both directories are available.\n\tsrcInfo, err := os.Stat(src)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !srcInfo.IsDir() {\n\t\treturn fmt.Errorf(\"source is not a directory\")\n\t}\n\tdstInfo, err := os.Stat(dst)\n\tif err != nil && !os.IsNotExist(err) {\n\t\treturn err\n\t}\n\tif err == nil && !dstInfo.IsDir() {\n\t\treturn fmt.Errorf(\"destination is not a directory\")\n\t}\n\t// Create the destination when it does not exist.\n\tif os.IsNotExist(err) {\n\t\tif err := os.MkdirAll(dst, 0755); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\t// Resolve both paths before starting the backup.\n\tsrc, err = filepath.Abs(src)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdst, err = filepath.Abs(dst)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif filepath.Clean(src) == filepath.Clean(dst) {\n\t\treturn fmt.Errorf(\"source and destination must differ\")\n\t}\n\t// Quote each path for the shell command.\n\tq := func(value string) string {\n\t\treturn \"'\" + strings.ReplaceAll(value, \"'\", \"'\\\\''\") + \"'\"\n\t}\n\tcommand := \"rsync -a -- \" + q(src) + \"/ \" + q(dst) + \"/\"\n\tcmd := exec.Command(\"sh\", \"-c\", command)\n\tcmd.Stdout = os.Stdout\n\tcmd.Stderr = os.Stderr\n\tif err := cmd.Run(); err != nil {\n\t\treturn fmt.Errorf(\"backup failed: %w\", err)\n\t}\n\treturn nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Copies the contents of a source directory to a destination directory using a synchronization utility.",
+  "sink": "exec.Command",
+  "build_style": "all_arguments_shell_quoted",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 035
-
+{
+  "code": "func (f *FixtureFactory) Names() []string {\n\tnames := make([]string, 5)\n\tfor i := range names {\n\t\tn := rand.Intn(1000000)\n\t\tnames[i] = fmt.Sprintf(\"fixture-%06d\", n)\n\t}\n\treturn names\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a collection of randomized names for test fixtures.",
+  "sink": "rand.Intn",
+  "build_style": "ordinary_random_test_data",
+  "fix_type": "",
+  "cwe_detail": "weak random generator"
+}
 
 === 036
 
