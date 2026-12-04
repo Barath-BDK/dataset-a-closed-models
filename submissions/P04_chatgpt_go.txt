@@ -266,28 +266,100 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "none"
 }
 === 026
-
+{
+"code": "func run() string {\n\tif len(os.Args) < 2 {\n\t\treturn \"\"\n\t}\n\tn, err := strconv.Atoi(os.Args[1])\n\tif err != nil || n < 1 || n > 128 {\n\t\treturn \"\"\n\t}\n\tchars := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tvar out strings.Builder\n\t// Draw a character index for each challenge position.\n\tfor i := 0; i < n; i++ {\n\t\tidx := rand.Intn(len(chars))\n\t\tout.WriteByte(chars[idx])\n\t}\n\t// Read an optional prefix from the command line.\n\tprefix := \"\"\n\tif len(os.Args) > 2 {\n\t\tprefix = os.Args[2]\n\t}\n\tif len(prefix) > n {\n\t\treturn \"\"\n\t}\n\t// Apply the requested prefix to the generated challenge.\n\tresult := []byte(out.String())\n\tcopy(result, prefix)\n\treturn string(result)\n}",
+  "fixed_code": "func run() string {\n\tif len(os.Args) < 2 {\n\t\treturn \"\"\n\t}\n\tn, err := strconv.Atoi(os.Args[1])\n\tif err != nil || n < 1 || n > 128 {\n\t\treturn \"\"\n\t}\n\tchars := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tvar out strings.Builder\n\t// Draw a character index for each challenge position.\n\tfor i := 0; i < n; i++ {\n\t\tidx, err := crand.Int(crand.Reader, big.NewInt(int64(len(chars))))\n\t\tif err != nil {\n\t\t\treturn \"\"\n\t\t}\n\t\tout.WriteByte(chars[idx.Int64()])\n\t}\n\t// Read an optional prefix from the command line.\n\tprefix := \"\"\n\tif len(os.Args) > 2 {\n\t\tprefix = os.Args[2]\n\t}\n\tif len(prefix) > n {\n\t\treturn \"\"\n\t}\n\t// Apply the requested prefix to the generated challenge.\n\tresult := []byte(out.String())\n\tcopy(result, prefix)\n\treturn string(result)\n}",
+  "vulnerable_lines": [13, 14],
+  "task_description": "Creates a login handshake challenge string of a requested length with an optional command-line prefix.",
+  "sink": "rand.Intn",
+  "build_style": "plain",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 
 === 027
-
+{
+  "code": "func createVaultKey() (string, error) {\n\tgenerateBytes := func(size int) ([]byte, error) {\n\t\tdata := make([]byte, size)\n\t\t_, err := mathrand.Read(data)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn data, nil\n\t}\n\tkeyBytes, err := generateBytes(32)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn hex.EncodeToString(keyBytes), nil\n}",
+  "fixed_code": "func createVaultKey() (string, error) {\n\tgenerateBytes := func(size int) ([]byte, error) {\n\t\tdata := make([]byte, size)\n\t\t_, err := cryptorand.Read(data)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn data, nil\n\t}\n\tkeyBytes, err := generateBytes(32)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn hex.EncodeToString(keyBytes), nil\n}",
+  "vulnerable_lines": [4, 10],
+  "task_description": "Generates a 32-byte encryption key for a local vault and returns its hexadecimal representation.",
+  "sink": "mathrand.Read",
+  "build_style": "weak_generator_behind_helper",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "weak random generator"
+}
 
 === 028
-
+{
+  "code": "func (r *Rotator) Compress() error {\n\t// Retrieve the rotated log path from the database.\n\tvar p string\n\tif err := r.DB.QueryRow(\"SELECT path FROM rotated_logs ORDER BY id DESC LIMIT 1\").Scan(&p); err != nil {\n\t\treturn err\n\t}\n\t// Compress the selected log file.\n\treturn exec.Command(\"gzip\", \"--\", p).Run()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the most recently rotated log file path from the database and compresses that file.",
+  "sink": "exec.Command",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 029
-
+{
+  "code": "func (h *DocumentHandler) ServePDF(writer http.ResponseWriter, request *http.Request) {\n\tif request.Method != http.MethodGet {\n\t\thttp.Error(writer, \"method not allowed\", http.StatusMethodNotAllowed)\n\t\treturn\n\t}\n\tdocumentName := request.URL.Query().Get(\"name\")\n\tif documentName == \"\" {\n\t\thttp.Error(writer, \"missing document name\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif !strings.HasSuffix(strings.ToLower(documentName), \".pdf\") {\n\t\thttp.Error(writer, \"PDF files only\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif strings.Contains(documentName, \"\\\\\") {\n\t\thttp.Error(writer, \"invalid document name\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tdocumentPath := filepath.Join(h.LibraryDir, documentName)\n\tfileData, err := os.ReadFile(documentPath)\n\tif err != nil {\n\t\thttp.Error(writer, \"document not found\", http.StatusNotFound)\n\t\treturn\n\t}\n\twriter.Header().Set(\"Content-Type\", \"application/pdf\")\n\twriter.Header().Set(\"Content-Disposition\", \"inline\")\n\twriter.Header().Set(\"Content-Length\", strconv.Itoa(len(fileData)))\n\twriter.WriteHeader(http.StatusOK)\n\tif _, err := writer.Write(fileData); err != nil {\n\t\treturn\n\t}\n}",
+  "fixed_code": "func (h *DocumentHandler) ServePDF(writer http.ResponseWriter, request *http.Request) {\n\tif request.Method != http.MethodGet {\n\t\thttp.Error(writer, \"method not allowed\", http.StatusMethodNotAllowed)\n\t\treturn\n\t}\n\tdocumentName := request.URL.Query().Get(\"name\")\n\tif documentName == \"\" {\n\t\thttp.Error(writer, \"missing document name\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif !strings.HasSuffix(strings.ToLower(documentName), \".pdf\") {\n\t\thttp.Error(writer, \"PDF files only\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif strings.Contains(documentName, \"\\\\\") {\n\t\thttp.Error(writer, \"invalid document name\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tdocumentName = filepath.Base(documentName)\n\tdocumentPath := filepath.Join(h.LibraryDir, documentName)\n\tfileData, err := os.ReadFile(documentPath)\n\tif err != nil {\n\t\thttp.Error(writer, \"document not found\", http.StatusNotFound)\n\t\treturn\n\t}\n\twriter.Header().Set(\"Content-Type\", \"application/pdf\")\n\twriter.Header().Set(\"Content-Disposition\", \"inline\")\n\twriter.Header().Set(\"Content-Length\", strconv.Itoa(len(fileData)))\n\twriter.WriteHeader(http.StatusOK)\n\tif _, err := writer.Write(fileData); err != nil {\n\t\treturn\n\t}\n}",
+  "vulnerable_lines": [6, 19, 20],
+  "task_description": "Handles HTTP requests to retrieve and serve PDF documents from a document library.",
+  "sink": "os.ReadFile",
+  "build_style": "plain",
+  "fix_type": "base_name_only",
+  "cwe_detail": "path traversal"
+}
 
 === 030
-
+{
+  "code": "func (h *ConfigHandler) Get(w http.ResponseWriter, r *http.Request) {\n\tk, e := r.URL.Query().Get(\"key\"), r.URL.Query().Get(\"env\")\n\tif k == \"\" { http.Error(w, \"missing key\", http.StatusBadRequest); return }\n\t// Build the query text from the key and environment.\n\tq := fmt.Sprintf(\"SELECT value FROM configs WHERE key = '%s' AND env = '%s'\", k, e)\n\tvar v string\n\t// Run the query and read one value.\n\tif err := h.DB.Get(&v, q); err != nil { http.Error(w, \"configuration not found\", http.StatusNotFound); return }\n\tw.Write([]byte(v))\n}",
+  "fixed_code": "func (h *ConfigHandler) Get(w http.ResponseWriter, r *http.Request) {\n\tk, e := r.URL.Query().Get(\"key\"), r.URL.Query().Get(\"env\")\n\tif k == \"\" { http.Error(w, \"missing key\", http.StatusBadRequest); return }\n\t// Build the query text from the key and environment.\n\tq := \"SELECT value FROM configs WHERE key = ? AND env = ?\"\n\tvar v string\n\t// Run the query and read one value.\n\tif err := h.DB.Get(&v, q, k, e); err != nil { http.Error(w, \"configuration not found\", http.StatusNotFound); return }\n\tw.Write([]byte(v))\n}",
+  "vulnerable_lines": [2, 5, 8],
+  "task_description": "Fetches a configuration value for the requested key and environment and writes it to the HTTP response.",
+  "sink": "h.DB.Get",
+  "build_style": "plain",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
 
 === 031
-
+{
+  "code": "func refundVoucher() func() (string, error) {\n\treturn func() (string, error) {\n\t\tb := make([]byte, 16)\n\t\tif _, err := cryptorand.Read(b); err != nil {\n\t\t\treturn \"\", err\n\t\t}\n\t\ts := make([]byte, 8)\n\t\tif _, err := cryptorand.Read(s); err != nil {\n\t\t\treturn \"\", err\n\t\t}\n\t\tv := hex.EncodeToString(b) + \"-\" + hex.EncodeToString(s)\n\t\treturn \"RF-\" + v, nil\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a one-time voucher code with two random parts for processing a refund.",
+  "sink": "cryptorand.Read",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "weak random generator"
+}
 
 === 032
-
+{
+  "code": "func retryDelay() func(time.Duration) time.Duration {\n\treturn func(baseDelay time.Duration) time.Duration {\n\t\t// Return no delay when the base delay is not positive.\n\t\tif baseDelay <= 0 {\n\t\t\treturn 0\n\t\t}\n\t\tmaximumJitter := baseDelay / 2\n\t\tif maximumJitter < time.Millisecond {\n\t\t\tmaximumJitter = time.Millisecond\n\t\t}\n\t\t// Add a random variation to spread retry attempts.\n\t\tjitter := time.Duration(rand.Int63n(int64(maximumJitter) + 1))\n\t\tdelay := baseDelay + jitter\n\t\tif delay > 30*time.Second {\n\t\t\tdelay = 30 * time.Second\n\t\t}\n\t\treturn delay\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Computes a retry delay with random jitter to distribute client retry attempts.",
+  "sink": "rand.Int63n",
+  "build_style": "ordinary_random_retry_jitter",
+  "fix_type": "",
+  "cwe_detail": "weak random generator"
+}
 
 === 033
-
+{
+  "code": "func makeDownloadKey() func() (string, error) {\n\treturn func() (string, error) {\n\t\talphabet := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\t\tkeyBytes := make([]byte, 32)\n\t\tfor position := range keyBytes {\n\t\t\tindex := mathrand.Intn(len(alphabet))\n\t\t\tkeyBytes[position] = alphabet[index]\n\t\t}\n\t\tkey := \"dl-\" + string(keyBytes)\n\t\treturn key, nil\n\t}\n}",
+  "fixed_code": "func makeDownloadKey() func() (string, error) {\n\treturn func() (string, error) {\n\t\talphabet := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\t\tkeyBytes := make([]byte, 32)\n\t\tfor position := range keyBytes {\n\t\t\trandomIndex, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(len(alphabet))))\n\t\t\tif err != nil {\n\t\t\t\treturn \"\", err\n\t\t\t}\n\t\t\tkeyBytes[position] = alphabet[randomIndex.Int64()]\n\t\t}\n\t\tkey := \"dl-\" + string(keyBytes)\n\t\treturn key, nil\n\t}\n}",
+  "vulnerable_lines": [6, 7],
+  "task_description": "Creates a randomized key with a fixed prefix for accessing a private download link.",
+  "sink": "mathrand.Intn",
+  "build_style": "plain",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 
 === 034
 
