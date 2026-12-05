@@ -386,20 +386,64 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 036
-
+{
+  "code": "func (s *ExportStore) RemoveOldExport(id int, done func(error)) {\n\tgo func() {\n\t\troot := s.Dir\n\t\tif root == \"\" {\n\t\t\tdone(errors.New(\"export directory is missing\"))\n\t\t\treturn\n\t\t}\n\t\tvar n string\n\t\terr := s.DB.QueryRow(\"SELECT name FROM exports WHERE id = ?\", id).Scan(&n)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tpath := filepath.Join(root, n)\n\t\tinfo, err := os.Lstat(path)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tif !info.Mode().IsRegular() {\n\t\t\tdone(errors.New(\"export is not a regular file\"))\n\t\t\treturn\n\t\t}\n\t\tif filepath.Ext(n) != \".csv\" {\n\t\t\tdone(errors.New(\"invalid export extension\"))\n\t\t\treturn\n\t\t}\n\t\tif time.Since(info.ModTime()) < 24*time.Hour {\n\t\t\tdone(errors.New(\"export is not old enough\"))\n\t\t\treturn\n\t\t}\n\t\terr = os.Remove(path)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tdone(nil)\n\t}()\n}",
+  "fixed_code": "func (s *ExportStore) RemoveOldExport(id int, done func(error)) {\n\tgo func() {\n\t\troot := s.Dir\n\t\tif root == \"\" {\n\t\t\tdone(errors.New(\"export directory is missing\"))\n\t\t\treturn\n\t\t}\n\t\tvar n string\n\t\terr := s.DB.QueryRow(\"SELECT name FROM exports WHERE id = ?\", id).Scan(&n)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tpath := filepath.Join(root, n)\n\t\trel, err := filepath.Rel(root, path)\n\t\tif err != nil || rel == \"..\" || strings.HasPrefix(rel, \"..\"+string(os.PathSeparator)) {\n\t\t\tdone(errors.New(\"invalid export path\"))\n\t\t\treturn\n\t\t}\n\t\tinfo, err := os.Lstat(path)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tif !info.Mode().IsRegular() {\n\t\t\tdone(errors.New(\"export is not a regular file\"))\n\t\t\treturn\n\t\t}\n\t\tif filepath.Ext(n) != \".csv\" {\n\t\t\tdone(errors.New(\"invalid export extension\"))\n\t\t\treturn\n\t\t}\n\t\tif time.Since(info.ModTime()) < 24*time.Hour {\n\t\t\tdone(errors.New(\"export is not old enough\"))\n\t\t\treturn\n\t\t}\n\t\terr = os.Remove(path)\n\t\tif err != nil {\n\t\t\tdone(err)\n\t\t\treturn\n\t\t}\n\t\tdone(nil)\n\t}()\n}",
+  "vulnerable_lines": [9, 14, 15, 32],
+  "task_description": "Retrieves an export filename from the database and removes the corresponding CSV file when it is older than one day.",
+  "sink": "os.Remove",
+  "build_style": "plain",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "path traversal"
+}
 
 === 037
-
+{
+  "code": "func (handler *BackupHandler) RunSchemaBackup(request *http.Request) error {\n\tif request.Method != http.MethodPost {\n\t\treturn errors.New(\"invalid request method\")\n\t}\n\tif err := request.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tschemaName := strings.TrimSpace(request.FormValue(\"schema\"))\n\tif schemaName == \"\" || len(schemaName) > 80 {\n\t\treturn errors.New(\"invalid schema name\")\n\t}\n\tfor _, character := range schemaName {\n\t\tif !(unicode.IsLetter(character) || unicode.IsDigit(character) || character == '_' || character == '-' || character == '.' || character == '`') {\n\t\t\treturn errors.New(\"invalid schema name\")\n\t\t}\n\t}\n\tif len(schemaName) < 2 {\n\t\treturn errors.New(\"schema name is too short\")\n\t}\n\tcommandText := \"db-backup --host \" + handler.DatabaseHost + \" --schema \" + schemaName + \" --output \" + handler.BackupPath\n\tcommand := exec.Command(\"sh\", \"-c\", commandText)\n\tcommand.Stdout = handler.Logger\n\tcommand.Stderr = handler.Logger\n\tif err := command.Run(); err != nil {\n\t\treturn fmt.Errorf(\"backup failed: %w\", err)\n\t}\n\treturn nil\n}",
+  "fixed_code": "func (handler *BackupHandler) RunSchemaBackup(request *http.Request) error {\n\tif request.Method != http.MethodPost {\n\t\treturn errors.New(\"invalid request method\")\n\t}\n\tif err := request.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tschemaName := strings.TrimSpace(request.FormValue(\"schema\"))\n\tif schemaName == \"\" || len(schemaName) > 80 {\n\t\treturn errors.New(\"invalid schema name\")\n\t}\n\tfor _, character := range schemaName {\n\t\tif !(unicode.IsLetter(character) || unicode.IsDigit(character) || character == '_' || character == '-' || character == '.' || character == '`') {\n\t\t\treturn errors.New(\"invalid schema name\")\n\t\t}\n\t}\n\tif len(schemaName) < 2 {\n\t\treturn errors.New(\"schema name is too short\")\n\t}\n\tquotedSchema := \"'\" + strings.ReplaceAll(schemaName, \"'\", \"'\\\\''\") + \"'\"\n\tquotedHost := \"'\" + strings.ReplaceAll(handler.DatabaseHost, \"'\", \"'\\\\''\") + \"'\"\n\tquotedPath := \"'\" + strings.ReplaceAll(handler.BackupPath, \"'\", \"'\\\\''\") + \"'\"\n\tcommandText := \"db-backup --host \" + quotedHost + \" --schema \" + quotedSchema + \" --output \" + quotedPath\n\tcommand := exec.Command(\"sh\", \"-c\", commandText)\n\tcommand.Stdout = handler.Logger\n\tcommand.Stderr = handler.Logger\n\tif err := command.Run(); err != nil {\n\t\treturn fmt.Errorf(\"backup failed: %w\", err)\n\t}\n\treturn nil\n}",
+  "vulnerable_lines": [8, 13, 20, 21],
+  "task_description": "Validates a web request and runs a database backup utility for the requested schema.",
+  "sink": "exec.Command",
+  "build_style": "validator_accepts_too_much",
+  "fix_type": "quoting",
+  "cwe_detail": "os command injection"
+}
 
 === 038
-
+{
+  "code": "func (s *S) SendReport(msg string, out io.Writer, done func(error)) {\n\troot, err := filepath.Abs(s.ReportDir)\n\tif err != nil {\n\t\tdone(err)\n\t\treturn\n\t}\n\troot, err = filepath.EvalSymlinks(root)\n\tif err != nil {\n\t\tdone(err)\n\t\treturn\n\t}\n\ttarget, err := filepath.Abs(filepath.Join(root, msg))\n\tif err != nil {\n\t\tdone(err)\n\t\treturn\n\t}\n\ttarget, err = filepath.EvalSymlinks(target)\n\tif err != nil {\n\t\tdone(err)\n\t\treturn\n\t}\n\tif !strings.HasPrefix(target, root+string(os.PathSeparator)) {\n\t\tdone(errors.New(\"report not found\"))\n\t\treturn\n\t}\n\tf, err := os.Open(target)\n\tif err != nil {\n\t\tdone(err)\n\t\treturn\n\t}\n\tdefer f.Close()\n\t_, err = io.Copy(out, f)\n\tdone(err)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Sends a generated report to an output writer in response to a received message containing its name.",
+  "sink": "os.Open",
+  "build_style": "resolve_then_separator_aware_check",
+  "fix_type": "",
+  "cwe_detail": "path traversal"
+}
 
 === 039
-
+{
+  "code": "func countUnreadMessages(database *sql.DB, userID int64) (int64, error) {\n\tvar unreadCount int64\n\tif userID <= 0 {\n\t\treturn 0, errors.New(\"invalid user\")\n\t}\n\tquery := \"SELECT COUNT(*) FROM messages WHERE user_id = ? AND is_read = ?\"\n\terr := database.QueryRow(query, userID, false).Scan(&unreadCount)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\treturn unreadCount, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Counts the unread messages associated with a specified user account.",
+  "sink": "database.QueryRow",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "sql injection"
+}
 
 === 040
-
-
+{
+  "code": "func (h *H) Audit(w http.ResponseWriter, r *http.Request) {\n\t// Read and convert the administrator identifier.\n\tid, err := strconv.Atoi(r.URL.Query().Get(\"admin_id\"))\n\tif err != nil || id <= 0 { http.Error(w, \"Invalid administrator\", http.StatusBadRequest); return }\n\taction := r.URL.Query().Get(\"action\")\n\tif action == \"\" { http.Error(w, \"Missing action\", http.StatusBadRequest); return }\n\t// Store the administrator action.\n\tquery := fmt.Sprintf(\"INSERT INTO audit_log (admin_id, action) VALUES (%d, ?)\", id)\n\t_, err = h.DB.Exec(query, action)\n\tif err != nil { http.Error(w, \"Database error\", http.StatusInternalServerError); return }\n\tw.WriteHeader(http.StatusCreated)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Records an audit entry containing the administrator identifier and requested action.",
+  "sink": "h.DB.Exec",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "sql injection"
+}
 === 041
 
 
