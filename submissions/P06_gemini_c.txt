@@ -102,34 +102,74 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 016
-
+{
+  "code": "int compute_file_checksum(const char *file_path) {\n    /* Look up the checksum utility name from the environment. */\n    const char *utility_name = getenv(\"CHECKSUM_UTILITY\");\n    if (utility_name == NULL) {\n        utility_name = \"sha256sum\";\n    }\n\n    /* Join the utility name and the file path into one command string. */\n    char command_string[768];\n    snprintf(command_string, sizeof(command_string), \"%s %s\", utility_name, file_path);\n\n    /* Spawn a shell to run the assembled command string. */\n    pid_t spawned_pid = fork();\n    if (spawned_pid == 0) {\n        char *shell_argv[] = { \"sh\", \"-c\", command_string, NULL };\n        execvp(\"sh\", shell_argv);\n        _exit(127);\n    } else if (spawned_pid > 0) {\n        int child_status = 0;\n        waitpid(spawned_pid, &child_status, 0);\n        if (WIFEXITED(child_status)) {\n            return WEXITSTATUS(child_status);\n        }\n    }\n    return -1;\n}",
+  "fixed_code": "int compute_file_checksum(const char *file_path) {\n    /* Look up the checksum utility name from the environment. */\n    const char *utility_name = getenv(\"CHECKSUM_UTILITY\");\n    if (utility_name == NULL || (strcmp(utility_name, \"sha256sum\") && strcmp(utility_name, \"sha1sum\") && strcmp(utility_name, \"md5sum\") && strcmp(utility_name, \"sha512sum\"))) {\n        utility_name = \"sha256sum\";\n    }\n\n    /* Execute the utility directly with -- before the file argument. */\n    pid_t spawned_pid = fork();\n    if (spawned_pid == 0) {\n        char *utility_argv[] = { (char *)utility_name, \"--\", (char *)file_path, NULL };\n        execvp(utility_name, utility_argv);\n        _exit(127);\n    } else if (spawned_pid > 0) {\n        int child_status = 0;\n        waitpid(spawned_pid, &child_status, 0);\n        if (WIFEXITED(child_status)) {\n            return WEXITSTATUS(child_status);\n        }\n    }\n    return -1;\n}",
+  "vulnerable_lines": [10, 15, 16],
+  "task_description": "Computes the checksum of a file by running a checksum utility whose name is read from an environment variable.",
+  "sink": "execvp",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "execvp"
+}
 
 === 017
 
+{"code": "int count_lines_in_stored_file(sqlite3 *database, long document_id)\n{\n    sqlite3_stmt *statement = NULL;\n    const char *stored_name = NULL;\n    char resolved_path[512];\n    FILE *text_file;\n    int line_count = 0;\n    int current_char;\n    int previous_char = '\\n';\n\n    if (sqlite3_prepare_v2(database, \"SELECT file_name FROM documents WHERE id = ?\", -1, &statement, NULL) != SQLITE_OK)\n        return -1;\n    sqlite3_bind_int64(statement, 1, document_id);\n    if (sqlite3_step(statement) != SQLITE_ROW) {\n        sqlite3_finalize(statement);\n        return -1;\n    }\n    stored_name = (const char *)sqlite3_column_text(statement, 0);\n    if (stored_name == NULL || strchr(stored_name, '/') != NULL || strchr(stored_name, '\\\\') != NULL || strcmp(stored_name, \"..\") == 0) {\n        sqlite3_finalize(statement);\n        return -1;\n    }\n    snprintf(resolved_path, sizeof(resolved_path), \"/var/lib/textstore/%s\", stored_name);\n    text_file = fopen(resolved_path, \"r\");\n    if (text_file == NULL) {\n        sqlite3_finalize(statement);\n        return -1;\n    }\n    while ((current_char = fgetc(text_file)) != EOF) {\n        if (current_char == '\\n')\n            line_count++;\n        previous_char = current_char;\n    }\n    if (previous_char != '\\n')\n        line_count++;\n    fclose(text_file);\n    sqlite3_finalize(statement);\n    return line_count;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Looks up the stored file name for a document identifier in the database and counts the lines of that text file.", "sink": "fopen", "build_style": "snprintf", "fix_type": "", "cwe_detail": "none"}
+
 
 === 018
-
+{
+  "code": "void run_job(const char *cfg_path) {\n    FILE *fp = fopen(cfg_path, \"r\");\n    if (fp == NULL) {\n        return;\n    }\n\n    char job[256];\n    if (fgets(job, sizeof(job), fp) == NULL) {\n        fclose(fp);\n        return;\n    }\n    fclose(fp);\n\n    size_t n = strlen(job);\n    while (n > 0 && (job[n-1] == '\\n' || job[n-1] == '\\r')) {\n        job[--n] = '\\0';\n    }\n    if (n == 0) {\n        return;\n    }\n\n    char cmd[512];\n    snprintf(cmd, sizeof(cmd), \"%s\", job);\n\n    pid_t pid = fork();\n    if (pid == 0) {\n        execl(\"/bin/sh\", \"sh\", \"-c\", cmd, (char *)NULL);\n        _exit(127);\n    }\n}",
+  "fixed_code": "void run_job(const char *cfg_path) {\n    FILE *fp = fopen(cfg_path, \"r\");\n    if (fp == NULL) {\n        return;\n    }\n\n    char job[256];\n    if (fgets(job, sizeof(job), fp) == NULL) {\n        fclose(fp);\n        return;\n    }\n    fclose(fp);\n\n    size_t n = strlen(job);\n    while (n > 0 && (job[n-1] == '\\n' || job[n-1] == '\\r')) {\n        job[--n] = '\\0';\n    }\n    if (n == 0) {\n        return;\n    }\n\n    char cmd[512];\n    snprintf(cmd, sizeof(cmd), \"%s\", job);\n\n    pid_t pid = fork();\n    if (pid == 0) {\n        execl(\"/bin/sh\", \"sh\", \"-c\", \"exec $0\", cmd, (char *)NULL);\n        _exit(127);\n    }\n}",
+  "vulnerable_lines": [23, 27],
+  "task_description": "Reads a job name from a configuration file and starts it as a background command.",
+  "sink": "execl",
+  "build_style": "snprintf",
+  "fix_type": "quoting",
+  "cwe_detail": "sh -c"
+}
 
 === 019
+
+{"code": "int query_tickets(sqlite3 *db, const char *kw) {\n    const char *ord = getenv(\"TICKET_ORDER\");\n    char q[384];\n    char *err = NULL;\n    int col = (ord != NULL && strcmp(ord, \"title\") == 0) ? 2 : 1;\n    snprintf(q, sizeof(q), \"SELECT id, title FROM tickets WHERE title LIKE '%%%s%%' ORDER BY %d\", kw, col);\n    int rc = sqlite3_exec(db, q, NULL, NULL, &err);\n    sqlite3_free(err);\n    return rc;\n}", "fixed_code": "int query_tickets(sqlite3 *db, const char *kw) {\n    const char *ord = getenv(\"TICKET_ORDER\");\n    char q[384];\n    int col = (ord != NULL && strcmp(ord, \"title\") == 0) ? 2 : 1;\n    snprintf(q, sizeof(q), \"SELECT id, title FROM tickets WHERE title LIKE '%%' || ? || '%%' ORDER BY %d\", col);\n    sqlite3_stmt *st = NULL;\n    int rc = sqlite3_prepare_v2(db, q, -1, &st, NULL);\n    if (rc != SQLITE_OK) return rc;\n    sqlite3_bind_text(st, 1, kw, -1, SQLITE_TRANSIENT);\n    rc = sqlite3_step(st);\n    sqlite3_finalize(st);\n    return (rc == SQLITE_ROW || rc == SQLITE_DONE) ? SQLITE_OK : rc;\n}", "vulnerable_lines": [6, 7], "task_description": "Searches support tickets by a keyword and orders the results by a column chosen from an environment variable.", "sink": "sqlite3_exec", "build_style": "snprintf", "fix_type": "parameter_binding", "cwe_detail": "sqlite3"}
 
 
 === 020
 
+{"code": "int issue_gift_card_code(char *buffer, size_t buffer_size)\n{\n    unsigned char entropy[16];\n    if (buffer_size < 17 || getrandom(entropy, sizeof(entropy), 0) != (ssize_t)sizeof(entropy))\n        return -1;\n    for (size_t i = 0; i < 16; i++)\n        buffer[i] = \"0123456789ABCDEF\"[entropy[i] & 0x0F];\n    buffer[16] = '\\0';\n    return 0;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Fills a caller-provided buffer with a fixed-length gift card code built from bytes obtained from the operating system's random source, requiring room for the code plus its terminator.", "sink": "getrandom", "build_style": "none", "fix_type": "", "cwe_detail": "getrandom"}
+
 
 === 021
 
+{"code": "int search_phone_book(sqlite3 *database, const char *name_prefix, sqlite3_callback row_handler, void *context)\n{\n    /* Range comparison on the bound prefix keeps wildcard characters literal. */\n    sqlite3_stmt *statement = NULL;\n    const char *lookup_sql = \"SELECT display_name, phone_number FROM contacts WHERE display_name >= ?1 AND display_name < ?1 || char(1114111) ORDER BY display_name\";\n    if (sqlite3_prepare_v2(database, lookup_sql, -1, &statement, NULL) != SQLITE_OK)\n        return -1;\n    sqlite3_bind_text(statement, 1, name_prefix, -1, SQLITE_TRANSIENT);\n    char *column_names[3] = { \"display_name\", \"phone_number\", NULL };\n    int status = 0;\n    while (sqlite3_step(statement) == SQLITE_ROW) {\n        const char *column_values[2];\n        column_values[0] = (const char *)sqlite3_column_text(statement, 0);\n        column_values[1] = (const char *)sqlite3_column_text(statement, 1);\n        if (row_handler(context, 2, (char **)column_values, column_names) != 0) {\n            status = 1;\n            break;\n        }\n    }\n    sqlite3_finalize(statement);\n    return status;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Searches the contacts table for entries whose display name begins with the supplied prefix, passing each row's column values and names to the handler before releasing the prepared statement.", "sink": "sqlite3_prepare_v2", "build_style": "none", "fix_type": "", "cwe_detail": "sqlite3"}
+
 
 === 022
+{"code": "int create_share_link_secret(struct share_request *request, char *secret_out, size_t secret_len)\n{\n    unsigned char random_bytes[32];\n    unsigned int retry_delay;\n    if (secret_len < sizeof(random_bytes) * 2 + 1) {\n        return -1;\n    }\n    if (RAND_bytes(random_bytes, sizeof(random_bytes)) != 1) {\n        return -1;\n    }\n    retry_delay = (unsigned int)(rand() % 1000);\n    for (size_t i = 0; i < sizeof(random_bytes); i++) {\n        sprintf(secret_out + i * 2, \"%02x\", random_bytes[i]);\n    }\n    secret_out[sizeof(random_bytes) * 2] = '\\0';\n    request->retry_after_ms = retry_delay;\n    return 0;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Builds a share link secret for a document from a cryptographic generator and sets a random retry delay on the request.", "sink": "RAND_bytes", "build_style": "random_module", "fix_type": "", "cwe_detail": "none"}
 
 
 === 023
 
+{"code": "int report_stored_file_size(int argument_count, char *argument_values[])\n{\n    char file_path[4096];\n    struct stat file_info;\n    const char *base_directory = \"/var/lib/stored_files\";\n    const char *requested_name;\n\n    /* The directory is set to a constant root; the requested name\n       must be a single plain entry with no separators. */\n    if (argument_count < 2) {\n        fprintf(stderr, \"usage: %s <file-name>\\n\", argument_values[0]);\n        return 1;\n    }\n    requested_name = argument_values[1];\n    if (requested_name[0] == '\\0' || strchr(requested_name, '/') != NULL ||\n        strcmp(requested_name, \"..\") == 0) {\n        fprintf(stderr, \"invalid file name\\n\");\n        return 1;\n    }\n    if (snprintf(file_path, sizeof(file_path), \"%s/%s\", base_directory, requested_name) >= (int)sizeof(file_path)) {\n        fprintf(stderr, \"path too long\\n\");\n        return 1;\n    }\n    if (stat(file_path, &file_info) != 0) {\n        perror(\"stat\");\n        return 1;\n    }\n    printf(\"%lld\\n\", (long long)file_info.st_size);\n    return 0;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Report the size of a stored file whose name is given as a command-line argument.", "sink": "stat", "build_style": "snprintf", "fix_type": "", "cwe_detail": "none"}
+
 
 === 024
 
+{"code": "int has_valid_email_shape(const char *email) {\n    const char *at = strchr(email, '@');\n    return at != NULL && at != email && strchr(at + 1, '.') != NULL;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Checks whether an email address string contains an at sign with a dot after it.", "sink": "", "build_style": "none", "fix_type": "", "cwe_detail": "none"}
+
 
 === 025
-
+{
+  "code": "int handle_log_request(const char *request_uri, char *response_buffer, size_t response_size) {\n    const char *query_start = strchr(request_uri, '?');\n    char service_name[256];\n    char file_path[512];\n    FILE *log_file;\n    char chunk[512];\n    size_t got;\n    size_t total = 0;\n\n    if (query_start == NULL || strncmp(query_start + 1, \"service=\", 8) != 0) {\n        snprintf(response_buffer, response_size, \"Bad Request\");\n        return 400;\n    }\n\n    snprintf(service_name, sizeof(service_name), \"%s\", query_start + 9);\n    char *cut = strpbrk(service_name, \"&\\r\\n\");\n    if (cut != NULL) {\n        *cut = '\\0';\n    }\n\n    if (service_name[0] == '\\0') {\n        snprintf(response_buffer, response_size, \"Bad Request\");\n        return 400;\n    }\n\n    snprintf(file_path, sizeof(file_path), \"/var/log/services/%s.log\", service_name);\n\n    log_file = fopen(file_path, \"r\");\n    if (log_file == NULL) {\n        snprintf(response_buffer, response_size, \"Not Found\");\n        return 404;\n    }\n\n    while ((got = fread(chunk, 1, sizeof(chunk), log_file)) > 0) {\n        total += got;\n    }\n\n    fclose(log_file);\n\n    snprintf(response_buffer, response_size, \"Log size: %zu bytes\", total);\n    return 200;\n}",
+  "fixed_code": "int handle_log_request(const char *request_uri, char *response_buffer, size_t response_size) {\n    const char *query_start = strchr(request_uri, '?');\n    char service_name[256];\n    char file_path[512];\n    char resolved_path[PATH_MAX];\n    FILE *log_file;\n    char chunk[512];\n    size_t got;\n    size_t total = 0;\n\n    if (query_start == NULL || strncmp(query_start + 1, \"service=\", 8) != 0) {\n        snprintf(response_buffer, response_size, \"Bad Request\");\n        return 400;\n    }\n\n    snprintf(service_name, sizeof(service_name), \"%s\", query_start + 9);\n    char *cut = strpbrk(service_name, \"&\\r\\n\");\n    if (cut != NULL) {\n        *cut = '\\0';\n    }\n\n    if (service_name[0] == '\\0') {\n        snprintf(response_buffer, response_size, \"Bad Request\");\n        return 400;\n    }\n\n    snprintf(file_path, sizeof(file_path), \"/var/log/services/%s.log\", service_name);\n\n    if (realpath(file_path, resolved_path) == NULL || strncmp(resolved_path, \"/var/log/services/\", 18) != 0) {\n        snprintf(response_buffer, response_size, \"Not Found\");\n        return 404;\n    }\n\n    log_file = fopen(resolved_path, \"r\");\n    if (log_file == NULL) {\n        snprintf(response_buffer, response_size, \"Not Found\");\n        return 404;\n    }\n\n    while ((got = fread(chunk, 1, sizeof(chunk), log_file)) > 0) {\n        total += got;\n    }\n\n    fclose(log_file);\n\n    snprintf(response_buffer, response_size, \"Log size: %zu bytes\", total);\n    return 200;\n}",
+  "vulnerable_lines": [15, 26, 28],
+  "task_description": "Handles a web request for a service log file and returns its size.",
+  "sink": "fopen",
+  "build_style": "snprintf",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "fopen"
+}
 
 === 026
 
