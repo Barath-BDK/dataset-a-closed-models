@@ -306,34 +306,125 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 026
-
+{
+  "code": "async def fmt(src):\n    import asyncio\n    import shutil\n    import logging\n    from pathlib import Path\n\n    log = logging.getLogger(__name__)\n    p = Path(src).expanduser()\n    res = {\"file\": str(p), \"success\": False, \"output\": \"\", \"error\": \"\"}\n\n    # Check that the requested source file exists.\n    if not p.exists():\n        res[\"error\"] = \"Source file does not exist\"\n        return res\n\n    if not p.is_file():\n        res[\"error\"] = \"Source path is not a regular file\"\n        return res\n\n    # Locate the formatter executable.\n    tool = shutil.which(\"black\")\n    if tool is None:\n        res[\"error\"] = \"Formatter executable was not found\"\n        return res\n\n    try:\n        # Pass arguments separately without invoking a shell.\n        proc = await asyncio.create_subprocess_exec(\n            tool, \"--quiet\", str(p.resolve()),\n            stdout=asyncio.subprocess.PIPE,\n            stderr=asyncio.subprocess.PIPE\n        )\n        out, err = await asyncio.wait_for(proc.communicate(), timeout=60)\n        res[\"output\"] = out.decode(\"utf-8\", errors=\"replace\")\n        if proc.returncode == 0:\n            res[\"success\"] = True\n            log.info(\"Formatting completed for %s\", p.name)\n        else:\n            res[\"error\"] = err.decode(\"utf-8\", errors=\"replace\")\n            log.warning(\"Formatter returned code %d\", proc.returncode)\n    except asyncio.TimeoutError:\n        res[\"error\"] = \"Formatter execution timed out\"\n        log.warning(\"Formatter timed out for %s\", p.name)\n    except OSError as exc:\n        res[\"error\"] = str(exc)\n        log.error(\"Formatter could not be started: %s\", exc)\n    except Exception as exc:\n        res[\"error\"] = str(exc)\n        log.exception(\"Unexpected formatting error\")\n\n    return res",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Runs the Black code formatter on a source file and returns the execution status and diagnostic output.",
+  "sink": "asyncio.create_subprocess_exec",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 027
-
+{
+  "code": "def cmp():\n    import sys, subprocess\n    a, b = sys.argv[1], sys.argv[2]\n    cmd = f\"diff {a} {b}\"\n    p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n    out, err = p.communicate()\n    print(out.decode(errors=\"replace\"))\n    return p.returncode",
+  "fixed_code": "def cmp():\n    import sys, subprocess, shlex\n    a, b = sys.argv[1], sys.argv[2]\n    cmd = f\"diff {shlex.quote(a)} {shlex.quote(b)}\"\n    p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n    out, err = p.communicate()\n    print(out.decode(errors=\"replace\"))\n    return p.returncode",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Compares two files supplied through command-line arguments and displays their differences.",
+  "sink": "subprocess.Popen",
+  "build_style": "f_string",
+  "fix_type": "quoting",
+  "cwe_detail": "subprocess"
+}
 
 === 028
-
+{
+  "code": "async def serve_asset(request):\n    from pathlib import Path\n    from aiohttp import web\n    import asyncio\n    asset_name = request.match_info.get(\"asset\", \"\")\n    if \"..\" in asset_name.split(\"/\"):\n        raise web.HTTPBadRequest()\n    asset_path = Path(\"static/assets\") / asset_name\n    content = await asyncio.to_thread(asset_path.read_bytes)\n    return web.Response(body=content)",
+  "fixed_code": "async def serve_asset(request):\n    from pathlib import Path\n    from aiohttp import web\n    import asyncio\n    asset_name = request.match_info.get(\"asset\", \"\")\n    if \"..\" in asset_name.split(\"/\"):\n        raise web.HTTPBadRequest()\n    asset_root = Path(\"static/assets\").resolve()\n    asset_path = (asset_root / asset_name).resolve()\n    if not asset_path.is_relative_to(asset_root):\n        raise web.HTTPBadRequest()\n    content = await asyncio.to_thread(asset_path.read_bytes)\n    return web.Response(body=content)",
+  "vulnerable_lines": [5, 8, 9],
+  "task_description": "Serves a requested static asset from the application's asset directory over HTTP.",
+  "sink": "asset_path.read_bytes",
+  "build_style": "path_join",
+  "fix_type": "library_confinement",
+  "cwe_detail": "static_asset"
+}
 
 === 029
+{
+  "code": "def gen():\n    import random, string\n    chars = string.ascii_letters + string.digits\n    return ''.join(random.choice(chars) for _ in range(32))",
+  "fixed_code": "def gen():\n    import secrets, string\n    chars = string.ascii_letters + string.digits\n    return ''.join(chars[secrets.randbelow(len(chars))] for _ in range(32))",
+  "vulnerable_lines": [4],
+  "task_description": "Generates and returns a random access token for a mobile application.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "random_token"
+}
 
 
 === 030
-
+{
+  "code": "def parse_csv(csv_record):\n    import csv\n    from io import StringIO\n    reader = csv.reader(StringIO(csv_record))\n    fields = next(reader, [])\n    cleaned_fields = [field.strip() for field in fields]\n    return cleaned_fields",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Parses a CSV record supplied as a function argument into individual fields and returns cleaned values.",
+  "sink": "csv.reader",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 031
-
+{
+  "code": "async def sync(db):\n    import os\n    import sqlite3\n    conn = sqlite3.connect(db)\n    host, folder = conn.execute(\"SELECT host, folder FROM sync_config LIMIT 1\").fetchone()\n    return os.system(f\"rsync -az {folder}/ {host}:/srv/data/\")",
+  "fixed_code": "async def sync(db):\n    import re, sqlite3, subprocess\n    conn = sqlite3.connect(db)\n    host, folder = conn.execute(\"SELECT host, folder FROM sync_config LIMIT 1\").fetchone()\n    hp = r\"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*\"\n    fp = r\"/?[A-Za-z0-9_./ -]+\"\n    if not re.fullmatch(hp, host) or not re.fullmatch(fp, folder) or folder.startswith(\"-\") or \"..\" in folder.split(\"/\"):\n        raise ValueError(\"Invalid configuration\")\n    return subprocess.run([\"rsync\", \"-az\", \"--\", f\"{folder}/\", f\"{host}:/srv/data/\"]).returncode",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Synchronizes a folder from a database configuration to a remote host over SSH using rsync.",
+  "sink": "os.system",
+  "build_style": "f_string",
+  "fix_type": "allow_list",
+  "cwe_detail": "CWE-78"
+}
 
 === 032
-
+{
+  "code": "async def gen():\n    import random\n    import string\n    import hashlib\n    # Define the characters used in license keys.\n    chars = string.ascii_uppercase + string.digits\n    # Generate random material for the installation key.\n    bits = random.getrandbits(160)\n    raw = bits.to_bytes(20, \"big\")\n    key = ''.join(chars[(bits >> (i * 5)) & 31] for i in range(32))\n    # Calculate a checksum for the generated key.\n    checksum = hashlib.sha256(raw).hexdigest()[:4].upper()\n    result = f\"{key[:8]}-{key[8:16]}-{key[16:24]}-{key[24:]}-{checksum}\"\n    return result",
+  "fixed_code": "async def gen():\n    import secrets\n    import string\n    import hashlib\n    # Define the characters used in license keys.\n    chars = string.ascii_uppercase + string.digits\n    # Generate random material for the installation key.\n    raw = secrets.token_bytes(20)\n    bits = int.from_bytes(raw, \"big\")\n    key = ''.join(chars[(bits >> (i * 5)) & 31] for i in range(32))\n    # Calculate a checksum for the generated key.\n    checksum = hashlib.sha256(raw).hexdigest()[:4].upper()\n    result = f\"{key[:8]}-{key[8:16]}-{key[16:24]}-{key[24:]}-{checksum}\"\n    return result",
+  "vulnerable_lines": [8, 9, 10],
+  "task_description": "Generates a formatted license key with a checksum for a software installation.",
+  "sink": "random.getrandbits",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random_license_key"
+}
 
 === 033
-
+{
+  "code": "async def find_vehicle():\n    import sys\n    from sqlalchemy import text\n    from sqlalchemy.ext.asyncio import create_async_engine\n    registration_numbers = sys.argv[1:]\n    engine = create_async_engine(\"sqlite+aiosqlite:///vehicles.db\")\n    placeholders = \", \".join(f\":reg_{index}\" for index in range(len(registration_numbers)))\n    query = text(f\"SELECT * FROM vehicles WHERE registration_number IN ({placeholders})\")\n    async with engine.connect() as connection:\n        result = await connection.execute(query, {f\"reg_{index}\": value for index, value in enumerate(registration_numbers)})\n        return result.mappings().all()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Finds vehicle records matching registration numbers supplied through command-line arguments.",
+  "sink": "connection.execute",
+  "build_style": "placeholder_list_for_in",
+  "fix_type": "",
+  "cwe_detail": "sqlalchemy_text"
+}
 
 === 034
-
+{
+  "code": "def read_log(self, cfg):\n    import shutil\n    from pathlib import Path\n    import logging\n\n    base = Path(self.log_dir)\n    dest = Path(self.archive_dir)\n    try:\n        text = Path(cfg).read_text(encoding=\"utf-8\")\n        lines = text.splitlines()\n        service = \"\"\n        for line in lines:\n            if line.startswith(\"service=\"):\n                service = line.split(\"=\", 1)[1].strip()\n                break\n        if not service:\n            return None\n        src = base / f\"{service}.log\"\n        target = dest / f\"{service}.log\"\n        if not src.exists():\n            return None\n        dest.mkdir(parents=True, exist_ok=True)\n        shutil.copy(src, target)\n        with open(src, \"r\", encoding=\"utf-8\") as stream:\n            content = stream.read()\n        logging.info(\"Read log for %s\", service)\n        return content\n    except (OSError, ValueError) as exc:\n        logging.error(\"Log operation failed: %s\", exc)\n        return None",
+  "fixed_code": "def read_log(self, cfg):\n    import shutil\n    from pathlib import Path\n    import logging\n\n    base = Path(self.log_dir).resolve()\n    dest = Path(self.archive_dir).resolve()\n    try:\n        text = Path(cfg).read_text(encoding=\"utf-8\")\n        lines = text.splitlines()\n        service = \"\"\n        for line in lines:\n            if line.startswith(\"service=\"):\n                service = line.split(\"=\", 1)[1].strip()\n                break\n        if not service:\n            return None\n        src = (base / f\"{service}.log\").resolve()\n        target = (dest / f\"{service}.log\").resolve()\n        if not src.is_relative_to(base) or not target.is_relative_to(dest):\n            return None\n        if not src.exists():\n            return None\n        dest.mkdir(parents=True, exist_ok=True)\n        shutil.copy(src, target)\n        with open(src, \"r\", encoding=\"utf-8\") as stream:\n            content = stream.read()\n        logging.info(\"Read log for %s\", service)\n        return content\n    except (OSError, ValueError) as exc:\n        logging.error(\"Log operation failed: %s\", exc)\n        return None",
+  "vulnerable_lines": [14, 18, 19, 23, 24, 25],
+  "task_description": "Reads the log file for a named service from a configuration file and archives a copy.",
+  "sink": "shutil.copy",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "shutil_copy"
+}
 
 === 035
-
+{
+  "code": "async def feature_products():\n    import random\n    from fastapi.responses import JSONResponse\n    products = [\n        {\"id\": 101, \"name\": \"Wireless Mouse\", \"stock\": 24},\n        {\"id\": 102, \"name\": \"USB Keyboard\", \"stock\": 18},\n        {\"id\": 103, \"name\": \"Laptop Stand\", \"stock\": 12},\n        {\"id\": 104, \"name\": \"Desk Lamp\", \"stock\": 30},\n        {\"id\": 105, \"name\": \"Headphones\", \"stock\": 15},\n        {\"id\": 106, \"name\": \"Webcam\", \"stock\": 20}\n    ]\n    available = [p for p in products if p[\"stock\"] > 0]\n    if not available:\n        return JSONResponse({\"featured\": []})\n    featured = random.sample(available, k=min(3, len(available)))\n    result = []\n    for p in featured:\n        result.append({\"id\": p[\"id\"], \"name\": p[\"name\"]})\n    return JSONResponse({\"featured\": result})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects distinct available products for random featuring on a store's home page and returns them as a JSON response.",
+  "sink": "random.sample",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 036
 
