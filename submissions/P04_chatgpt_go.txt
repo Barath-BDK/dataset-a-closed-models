@@ -860,19 +860,63 @@ NOTE: Claude said vulnerable, but The function is vulnerable to SQL injection (C
 }
 
 === 076
-
+{
+  "code": "func load(c *sql.DB, uid int64, out chan<- []Comment) {\n\tgo func() {\n\t\tdefer close(out)\n\n\t\t// Retrieve the post identifier from a database row.\n\t\tvar pid int64\n\t\terr := c.QueryRow(\"SELECT post_id FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT ?\", uid, 1).Scan(&pid)\n\t\tif err != nil {\n\t\t\treturn\n\t\t}\n\n\t\t// Format the post ID and limit into the comments query.\n\t\tq := fmt.Sprintf(\"SELECT id, body, created_at FROM comments WHERE post_id = %d ORDER BY created_at DESC LIMIT %d\", pid, 10)\n\t\trows, err := c.Query(q)\n\t\tif err != nil {\n\t\t\treturn\n\t\t}\n\t\tdefer rows.Close()\n\n\t\tvar cs []Comment\n\t\tfor rows.Next() {\n\t\t\tvar cm Comment\n\t\t\tif err := rows.Scan(&cm.ID, &cm.Body, &cm.CreatedAt); err != nil {\n\t\t\t\treturn\n\t\t\t}\n\t\t\tcs = append(cs, cm)\n\t\t}\n\t\tif err := rows.Err(); err != nil {\n\t\t\treturn\n\t\t}\n\n\t\t// Send the retrieved comments to the caller.\n\t\tout <- cs\n\t}()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the latest post identifier for a user, then fetches and sends that post's ten most recent comments asynchronously.",
+  "sink": "c.Query",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "database/sql"
+}
 
 === 077
-
+{
+"code": "func (w *Wallet) PickWords() (p []string) {\n\t// Build a twelve-word phrase from the wallet's word list.\n\tfor i := 0; i < 12; i++ { p = append(p, w.Words[rand.Intn(len(w.Words))]) }\n\treturn p\n}",
+  "fixed_code": "func (w *Wallet) PickWords() (p []string) {\n\t// Build a twelve-word phrase from the wallet's word list.\n\tfor i := 0; i < 12; i++ {\n\t\tn := uint64(len(w.Words))\n\t\tlimit := -n % n\n\t\tvar b [8]byte\n\t\tvar x uint64\n\t\tfor { if _, err := cryptorand.Read(b[:]); err != nil { return nil }; x = binary.BigEndian.Uint64(b[:]); if x >= limit { break } }\n\t\tp = append(p, w.Words[x%n])\n\t}\n\treturn p\n}",
+  "vulnerable_lines": [3],
+  "task_description": "Builds a twelve-word wallet recovery phrase by selecting words from the wallet's word list.",
+  "sink": "rand.Intn",
+  "build_style": "plain",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 
 === 078
-
+{
+  "code": "func archive() error {\n\t// Read the requested file name.\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf(\"missing file path\")\n\t}\n\tname := filepath.Clean(os.Args[1])\n\tif filepath.IsAbs(name) || name == \".\" {\n\t\treturn fmt.Errorf(\"invalid file path\")\n\t}\n\t// Open the input directory as a filesystem root.\n\troot, err := os.OpenRoot(\"input\")\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer root.Close()\n\tin, err := root.Open(name)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer in.Close()\n\tif err := os.MkdirAll(\"archive\", 0755); err != nil {\n\t\treturn err\n\t}\n\tdst := filepath.Join(\"archive\", filepath.Base(name))\n\t// Copy the file into the archive directory.\n\tout, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := io.Copy(out, in); err != nil {\n\t\tout.Close()\n\t\tos.Remove(dst)\n\t\treturn err\n\t}\n\tif err := out.Close(); err != nil {\n\t\treturn err\n\t}\n\treturn root.Remove(name)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Moves a processed file specified by a command-line argument from the input directory into the archive directory.",
+  "sink": "root.Open",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "path traversal"
+}
 
 === 079
-
-
+{
+"code": "func fontHandler(writer http.ResponseWriter, request *http.Request) {\n\trequestedFont := request.URL.Query().Get(\"font\")\n\tif requestedFont == \"\" || strings.Contains(requestedFont, \"..\") {\n\t\thttp.Error(writer, \"invalid font path\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif _, err := os.Stat(requestedFont); err != nil {\n\t\thttp.NotFound(writer, request)\n\t\treturn\n\t}\n\twriter.Header().Set(\"Content-Type\", \"font/woff2\")\n\twriter.Header().Set(\"Cache-Control\", \"public, max-age=3600\")\n\thttp.ServeFile(writer, request, requestedFont)\n}",
+"fixed_code": "func fontHandler(writer http.ResponseWriter, request *http.Request) {\n\trequestedFont := request.URL.Query().Get(\"font\")\n\tif requestedFont == \"\" || strings.Contains(requestedFont, \"..\") {\n\t\thttp.Error(writer, \"invalid font path\", http.StatusBadRequest)\n\t\treturn\n\t}\n\twriter.Header().Set(\"Content-Type\", \"font/woff2\")\n\twriter.Header().Set(\"Cache-Control\", \"public, max-age=3600\")\n\trequest.URL.Path = \"/\" + requestedFont\n\thttp.FileServer(http.Dir(\".\")).ServeHTTP(writer, request)\n}",
+"vulnerable_lines": [2, 3, 7, 13],
+"task_description": "Reads and serves a font file requested through a stylesheet-related web request.",
+"sink": "http.ServeFile",
+"build_style": "relative_check_misses_absolute",
+"fix_type": "library_confinement",
+"cwe_detail": "CWE-22 absolute path bypass"
+}
 === 080
-
+{
+  "code": "func onMsg(msg []byte, out chan<- string) {\n\tgo func() {\n\t\t// Read the host and port from the network message.\n\t\tdata := strings.TrimSpace(string(msg))\n\t\tparts := strings.SplitN(data, \":\", 2)\n\t\tif len(parts) != 2 {\n\t\t\tout <- \"invalid message\"\n\t\t\treturn\n\t\t}\n\n\t\thost := strings.TrimSpace(parts[0])\n\t\tport := strings.TrimSpace(parts[1])\n\t\tif host == \"\" || port == \"\" {\n\t\t\tout <- \"missing host or port\"\n\t\t\treturn\n\t\t}\n\n\t\t// Check that the port is within the valid range.\n\t\tn, err := strconv.Atoi(port)\n\t\tif err != nil || n < 1 || n > 65535 {\n\t\t\tout <- \"invalid port\"\n\t\t\treturn\n\t\t}\n\n\t\t// Prepare the command used to check the connection.\n\t\tcommand := \"nc -z -w 2 \" + host + \" \" + port\n\t\tcmd := exec.Command(\"sh\", \"-c\", command)\n\t\tcmd.WaitDelay = 3 * time.Second\n\n\t\t// Capture the command output.\n\t\tvar stdout bytes.Buffer\n\t\tvar stderr bytes.Buffer\n\t\tcmd.Stdout = &stdout\n\t\tcmd.Stderr = &stderr\n\n\t\terr = cmd.Run()\n\t\tif err != nil {\n\t\t\tif stderr.Len() > 0 {\n\t\t\t\tout <- strings.TrimSpace(stderr.String())\n\t\t\t\treturn\n\t\t\t}\n\t\t\tout <- \"port is closed\"\n\t\t\treturn\n\t\t}\n\n\t\t// Return the connection result.\n\t\tresult := strings.TrimSpace(stdout.String())\n\t\tif result == \"\" {\n\t\t\tresult = \"port is open\"\n\t\t}\n\t\tout <- result\n\t}()\n}",
+  "fixed_code": "func onMsg(msg []byte, out chan<- string) {\n\tgo func() {\n\t\t// Read the host and port from the network message.\n\t\tdata := strings.TrimSpace(string(msg))\n\t\tparts := strings.SplitN(data, \":\", 2)\n\t\tif len(parts) != 2 {\n\t\t\tout <- \"invalid message\"\n\t\t\treturn\n\t\t}\n\n\t\thost := strings.TrimSpace(parts[0])\n\t\tport := strings.TrimSpace(parts[1])\n\t\tif host == \"\" || port == \"\" {\n\t\t\tout <- \"missing host or port\"\n\t\t\treturn\n\t\t}\n\n\t\t// Check that the port is within the valid range.\n\t\tn, err := strconv.Atoi(port)\n\t\tif err != nil || n < 1 || n > 65535 {\n\t\t\tout <- \"invalid port\"\n\t\t\treturn\n\t\t}\n\t\tif strings.HasPrefix(host, \"-\") || strings.Trim(host, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-\") != \"\" {\n\t\t\tout <- \"invalid host\"\n\t\t\treturn\n\t\t}\n\n\t\t// Prepare the command used to check the connection.\n\t\tquotedHost := \"'\" + strings.ReplaceAll(host, \"'\", \"'\\\\''\") + \"'\"\n\t\tcommand := \"nc -z -w 2 -- \" + quotedHost + \" \" + port\n\t\tcmd := exec.Command(\"sh\", \"-c\", command)\n\t\tcmd.WaitDelay = 3 * time.Second\n\n\t\t// Capture the command output.\n\t\tvar stdout bytes.Buffer\n\t\tvar stderr bytes.Buffer\n\t\tcmd.Stdout = &stdout\n\t\tcmd.Stderr = &stderr\n\n\t\terr = cmd.Run()\n\t\tif err != nil {\n\t\t\tif stderr.Len() > 0 {\n\t\t\t\tout <- strings.TrimSpace(stderr.String())\n\t\t\t\treturn\n\t\t\t}\n\t\t\tout <- \"port is closed\"\n\t\t\treturn\n\t\t}\n\n\t\t// Return the connection result.\n\t\tresult := strings.TrimSpace(stdout.String())\n\t\tif result == \"\" {\n\t\t\tresult = \"port is open\"\n\t\t}\n\t\tout <- result\n\t}()\n}",
+  "vulnerable_lines": [26, 27],
+  "task_description": "Processes a network message containing a host and port, then checks whether the specified port accepts a connection.",
+  "sink": "exec.Command",
+  "build_style": "concatenation",
+  "fix_type": "quoting",
+  "cwe_detail": "CWE-78 shell command injection through unquoted host concatenation"
+}
 
 === 081
 
