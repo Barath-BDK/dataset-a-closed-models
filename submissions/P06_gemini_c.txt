@@ -172,34 +172,96 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 026
+{"code":"int bk(const char *sc, FILE *lg, int (*cb)(const char *, FILE *))\n{\n    static const struct {\n        const char *n;\n        const char *c;\n    } tb[] = {\n        {\"alpha\", \"pg_dump -Fc alpha\"},\n        {\"beta\", \"pg_dump -Fc beta\"},\n        {\"gamma\", \"pg_dump -Fc gamma\"},\n        {\"delta\", \"pg_dump -Fc delta\"}\n    };\n    const char *cmd = NULL;\n    size_t i;\n    FILE *pp;\n    char buf[512];\n    int rc = 0;\n    int st;\n\n    if (sc == NULL || cb == NULL) {\n        return -1;\n    }\n\n    for (i = 0; i < sizeof(tb) / sizeof(tb[0]); i++) {\n        if (strcmp(sc, tb[i].n) == 0) {\n            cmd = tb[i].c;\n            break;\n        }\n    }\n\n    if (cmd == NULL) {\n        if (lg != NULL) {\n            fprintf(lg, \"no entry for %s\\n\", sc);\n        }\n        return -2;\n    }\n\n    pp = popen(cmd, \"r\");\n    if (pp == NULL) {\n        if (lg != NULL) {\n            fprintf(lg, \"cannot start %s\\n\", cmd);\n        }\n        return -3;\n    }\n\n    while (fgets(buf, sizeof(buf), pp) != NULL) {\n        if (cb(buf, lg) != 0) {\n            rc = -4;\n            break;\n        }\n    }\n\n    st = pclose(pp);\n    if (st != 0 && rc == 0) {\n        rc = -5;\n    }\n\n    return rc;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Run a database backup command for one schema chosen from a fixed set of allowed schemas and pass each output line to a callback.","sink":"popen","build_style":"none","fix_type":"","cwe_detail":"none"}
 
 
 === 027
-
+{
+  "code": "int sync_folder(const char *req)\n{\n    /* Reject a missing request value, then allow only approved folders. */\n    static const char *ok[] = {\"docs\", \"media\", \"reports\"};\n    char cmd[512];\n    int i, hit = 0;\n    if (req == NULL) return -1;\n    for (i = 0; i < 3; i++) { if (strcmp(req, ok[i]) == 0) hit = 1; }\n    if (!hit) return -1;\n    snprintf(cmd, sizeof(cmd), \"rsync -a -e ssh /srv/%s/ host.example:/srv/backup/%s/\", req, req);\n    return system(cmd);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Synchronizes an approved local folder to a remote host over ssh, rejecting missing or unapproved folder names.",
+  "sink": "system",
+  "build_style": "snprintf",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 028
+
+{"code":"int sv(const char *n, const char *t, char *r, size_t rs, int (*cb)(const char *, const char *))\n{\n    const char *base = \"/var/lib/notes\";\n    char d[512];\n    char tp[512];\n    size_t nl;\n    size_t bl;\n    int fd;\n    int rc;\n\n    if (n == NULL || t == NULL || r == NULL || cb == NULL) {\n        return -1;\n    }\n\n    nl = strlen(n);\n    if (nl == 0 || nl > 128) {\n        return -2;\n    }\n\n    if (n[0] == '.') {\n        return -3;\n    }\n\n    for (size_t i = 0; i < nl; i++) {\n        char c = n[i];\n        if (c == '/' || c == '\\\\' || c == ':') {\n            return -3;\n        }\n        if ((unsigned char)c < 0x20 || c == 0x7f) {\n            return -3;\n        }\n    }\n\n    bl = strlen(base);\n    if (bl + 1 + nl >= sizeof(d)) {\n        return -4;\n    }\n\n    snprintf(d, sizeof(d), \"%s/%s\", base, n);\n\n    snprintf(tp, sizeof(tp), \"/var/tmp/notes-XXXXXX\");\n    fd = mkstemp(tp);\n    if (fd < 0) {\n        return -5;\n    }\n    close(fd);\n\n    rc = cb(tp, t);\n    if (rc != 0) {\n        unlink(tp);\n        return -6;\n    }\n\n    if (rename(tp, d) != 0) {\n        unlink(tp);\n        return -7;\n    }\n\n    if (rs > 0) {\n        size_t cl = nl < rs - 1 ? nl : rs - 1;\n        memcpy(r, n, cl);\n        r[cl] = '\\0';\n    }\n\n    return 0;\n}\n","fixed_code":"","vulnerable_lines":[],"task_description":"Writes a note's text to a unique temporary file through a callback and renames it to its final name inside the notes directory.","sink":"rename","build_style":"snprintf","fix_type":"","cwe_detail":"none"}
 
 
 === 029
 
+{"code":"int mktok(char *out, size_t cap)\n{\n    /* Fill the buffer with bytes from the system entropy source. */\n    unsigned char raw[32];\n    size_t i;\n    size_t got = 0;\n    int fd;\n\n    if (out == NULL || cap < 2 * sizeof(raw) + 1) {\n        return -1;\n    }\n\n    fd = open(\"/dev/urandom\", O_RDONLY);\n    if (fd < 0) {\n        return -1;\n    }\n\n    while (got < sizeof(raw)) {\n        ssize_t n = read(fd, raw + got, sizeof(raw) - got);\n        if (n <= 0) {\n            if (n < 0 && errno == EINTR) {\n                continue;\n            }\n            close(fd);\n            return -1;\n        }\n        got += (size_t)n;\n    }\n\n    if (close(fd) != 0) {\n        return -1;\n    }\n\n    /* Encode each byte as two lowercase hex digits. */\n    for (i = 0; i < sizeof(raw); i++) {\n        static const char hex[] = \"0123456789abcdef\";\n        out[2 * i] = hex[(raw[i] >> 4) & 0x0f];\n        out[2 * i + 1] = hex[raw[i] & 0x0f];\n    }\n    out[2 * sizeof(raw)] = '\\0';\n\n    return 0;\n}\n","fixed_code":"","vulnerable_lines":[],"task_description":"Generates a deletion confirmation token as a hex string using bytes read from the system entropy source.","sink":"read","build_style":"none","fix_type":"","cwe_detail":"none"}
+
 
 === 030
-
+{
+  "code": "int get_articles_by_tag(MYSQL *db, const char *tag, void (*cb)(const char *, void *), void *ctx) {\n    char q[512];\n    char esc[256];\n    MYSQL_RES *res;\n    MYSQL_ROW row;\n    unsigned long n;\n\n    // Copy the requested tag into a working buffer.\n    n = (unsigned long)strlen(tag);\n    if (n >= sizeof(esc)) {\n        return -1;\n    }\n    memcpy(esc, tag, n + 1);\n\n    // Build the query that looks up articles by tag.\n    snprintf(q, sizeof(q),\n             \"SELECT title, body FROM articles WHERE tag = '%s'\",\n             esc);\n\n    if (mysql_query(db, q) != 0) {\n        return -1;\n    }\n\n    res = mysql_store_result(db);\n    if (res == NULL) {\n        return -1;\n    }\n\n    while ((row = mysql_fetch_row(res)) != NULL) {\n        // Pass each article to the caller's callback.\n        cb(row[0], ctx);\n        cb(row[1], ctx);\n    }\n\n    mysql_free_result(res);\n    return 0;\n}",
+  "fixed_code": "int get_articles_by_tag(MYSQL *db, const char *tag, void (*cb)(const char *, void *), void *ctx) {\n    char q[512];\n    char *esc;\n    MYSQL_RES *res;\n    MYSQL_ROW row;\n    unsigned long n;\n\n    // Allocate a buffer large enough for the escaped form of the tag.\n    n = (unsigned long)strlen(tag);\n    esc = malloc(2 * n + 1);\n    if (esc == NULL) {\n        return -1;\n    }\n    mysql_real_escape_string(db, esc, tag, n);\n\n    // Build the query that looks up articles by tag.\n    snprintf(q, sizeof(q),\n             \"SELECT title, body FROM articles WHERE tag = '%s'\",\n             esc);\n\n    free(esc);\n\n    if (mysql_query(db, q) != 0) {\n        return -1;\n    }\n\n    res = mysql_store_result(db);\n    if (res == NULL) {\n        return -1;\n    }\n\n    while ((row = mysql_fetch_row(res)) != NULL) {\n        // Pass each article to the caller's callback.\n        cb(row[0], ctx);\n        cb(row[1], ctx);\n    }\n\n    mysql_free_result(res);\n    return 0;\n}",
+  "vulnerable_lines": [16, 17, 18, 20],
+  "task_description": "Fetches articles whose tag matches a value taken from a web request and passes each article to a callback.",
+  "sink": "mysql_query",
+  "build_style": "snprintf",
+  "fix_type": "escaping",
+  "cwe_detail": "mysql_query"
+}
 
 === 031
-
+{
+  "code": "int compute_discount_tier(double order_amount) {\n    /* Return a discount percentage based on the order amount. */\n    /* Amounts that are not finite or are negative get no discount. */\n    if (!isfinite(order_amount) || order_amount < 0.0) {\n        return 0;\n    }\n    if (order_amount < 50.0) {\n        return 0;\n    }\n    if (order_amount < 200.0) {\n        return 5;\n    }\n    if (order_amount < 500.0) {\n        return 10;\n    }\n    if (order_amount < 1000.0) {\n        return 15;\n    }\n    return 20;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Computes a discount percentage from an order amount using fixed thresholds.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 032
-
+{
+  "code": "int remove_language_pack(int argc, char **argv)\n{\n    char pack_path[512];\n    snprintf(pack_path, sizeof(pack_path), \"./lang/%s\", argv[1]);\n    return unlink(pack_path);\n}",
+  "fixed_code": "int remove_language_pack(int argc, char **argv)\n{\n    char pack_path[512];\n    char *base = strrchr(argv[1], '/');\n    snprintf(pack_path, sizeof(pack_path), \"./lang/%s\", base ? base + 1 : argv[1]);\n    return unlink(pack_path);\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Removes a game language pack file located in the lang directory, using a name taken from a command-line argument.",
+  "sink": "unlink",
+  "build_style": "snprintf",
+  "fix_type": "base_name_only",
+  "cwe_detail": "unlink"
+}
 
 === 033
 
+{"code": "int handle_archive_upload(const char *archive_name, const char *work_folder) {\n    /* Build the working directory path and the target extraction location. */\n    char extraction_path[512];\n    char command_buffer[1024];\n    FILE *command_output;\n    int result_status = 0;\n    char read_buffer[256];\n\n    if (archive_name == NULL || work_folder == NULL) {\n        return -1;\n    }\n\n    /* Compose the destination folder used for this upload. */\n    snprintf(extraction_path, sizeof(extraction_path), \"%s\", work_folder);\n\n    /* Run the unpack utility over the uploaded archive. */\n    snprintf(command_buffer, sizeof(command_buffer),\n             \"tar -xzf %s -C %s\", archive_name, extraction_path);\n\n    command_output = popen(command_buffer, \"r\");\n    if (command_output == NULL) {\n        return -1;\n    }\n\n    /* Drain the tool output so the child process can finish. */\n    while (fgets(read_buffer, sizeof(read_buffer), command_output) != NULL) {\n        result_status = 1;\n    }\n\n    pclose(command_output);\n    return result_status;\n}", "fixed_code": "int handle_archive_upload(const char *archive_name, const char *work_folder) {\n    /* Build the working directory path and the target extraction location. */\n    char extraction_path[512];\n    char command_buffer[1024];\n    FILE *command_output;\n    int result_status = 0;\n    char read_buffer[256];\n    const char *archive_characters = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\";\n    const char *folder_characters = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/\";\n\n    if (archive_name == NULL || work_folder == NULL) {\n        return -1;\n    }\n\n    if (strspn(archive_name, archive_characters) != strlen(archive_name) ||\n        archive_name[0] == '-' ||\n        strspn(work_folder, folder_characters) != strlen(work_folder)) {\n        return -1;\n    }\n\n    /* Compose the destination folder used for this upload. */\n    snprintf(extraction_path, sizeof(extraction_path), \"%s\", work_folder);\n\n    /* Run the unpack utility over the uploaded archive. */\n    snprintf(command_buffer, sizeof(command_buffer),\n             \"tar -xzf %s -C %s\", archive_name, extraction_path);\n\n    command_output = popen(command_buffer, \"r\");\n    if (command_output == NULL) {\n        return -1;\n    }\n\n    /* Drain the tool output so the child process can finish. */\n    while (fgets(read_buffer, sizeof(read_buffer), command_output) != NULL) {\n        result_status = 1;\n    }\n\n    pclose(command_output);\n    return result_status;\n}", "vulnerable_lines": [14, 17, 18, 20], "task_description": "Unpacks an uploaded archive into a specified working folder using the tar utility.", "sink": "popen", "build_style": "snprintf", "fix_type": "strict_validation", "cwe_detail": "tar"}
+
 
 === 034
+{
+  "code": "int issue_visitor_code(char *buffer, int length) {\n    int value = rand() % 1000000;\n    return snprintf(buffer, length, \"%06d\", value);\n}",
+  "fixed_code": "int issue_visitor_code(char *buffer, int length) {\n    unsigned int value;\n    FILE *urandom = fopen(\"/dev/urandom\", \"rb\");\n    if (urandom == NULL) return -1;\n    if (fread(&value, sizeof(value), 1, urandom) != 1) {\n        fclose(urandom);\n        return -1;\n    }\n    fclose(urandom);\n    value = value % 1000000;\n    return snprintf(buffer, length, \"%06d\", value);\n}",
+  "vulnerable_lines": [2, 3],
+  "task_description": "Generates a six-digit temporary access code for a visitor badge and writes it into the provided buffer.",
+  "sink": "rand",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "rand"
+}
 
 
 === 035
-
+{
+  "code": "int open_video_stream(const char *filename) {\n    FILE *video_file;\n    char resolved_path[4096];\n    char base_directory[4096] = \"/var/media/videos\";\n    size_t base_length = strlen(base_directory);\n\n    if (realpath(filename, resolved_path) == NULL) {\n        return -1;\n    }\n\n    if (strncmp(resolved_path, base_directory, base_length) != 0) {\n        return -1;\n    }\n    if (resolved_path[base_length] != '\\0' && resolved_path[base_length] != '/') {\n        return -1;\n    }\n\n    video_file = fopen(resolved_path, \"rb\");\n    if (video_file == NULL) {\n        return -1;\n    }\n\n    fclose(video_file);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Opens a video file for streaming after confirming the resolved path stays inside the media directory.",
+  "sink": "fopen",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 036
 
