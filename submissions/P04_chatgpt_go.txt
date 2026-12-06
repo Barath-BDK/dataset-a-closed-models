@@ -739,25 +739,88 @@ NOTE: Claude said vulnerable, but The function is vulnerable to SQL injection (C
 }
 
 === 066
-
+{
+  "code": "func cryptoCode() string {\n\t// Prepare the visitor badge code.\n\tconst size = 8\n\tconst abc = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\tcode := make([]byte, size)\n\t// Pick a random character for each position.\n\tfor i := range code {\n\t\tix := rand.Intn(len(abc))\n\t\tcode[i] = abc[ix]\n\t}\n\t// Insert a separator after the fourth character.\n\tresult := string(code[:4]) + \"-\" + string(code[4:])\n\t// Return the formatted badge code.\n\treturn result\n}",
+  "fixed_code": "func cryptoCode() string {\n\t// Prepare the visitor badge code.\n\tconst size = 8\n\tconst abc = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\tcode := make([]byte, size)\n\t// Pick a random character for each position.\n\tfor i := range code {\n\t\tlimit := new(big.Int).SetInt64(int64(len(abc)))\n\t\tn, err := rand.Int(rand.Reader, limit)\n\t\tif err != nil {\n\t\t\treturn \"\"\n\t\t}\n\t\tix := int(n.Int64())\n\t\tcode[i] = abc[ix]\n\t}\n\t// Insert a separator after the fourth character.\n\tresult := string(code[:4]) + \"-\" + string(code[4:])\n\t// Return the formatted badge code.\n\treturn result\n}",
+  "vulnerable_lines": [8, 9],
+  "task_description": "Generates a temporary visitor badge code and formats it with a separator.",
+  "sink": "rand.Intn",
+  "build_style": "secure_sounding_name_weak_generator",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 
 === 067
-
+{
+  "code": "func ReadPluginManifest(response http.ResponseWriter, request *http.Request) {\n\t// Locate the plugin manifest.\n\t// Return its contents to the caller.\n\tmanifestFile, err := os.Open(filepath.Join(\"/var/lib/app/plugins\", request.URL.Query().Get(\"plugin\"), \"manifest.json\")); if err != nil { http.Error(response, \"Manifest unavailable\", http.StatusNotFound); return }; defer manifestFile.Close(); io.Copy(response, manifestFile)\n}",
+  "fixed_code": "func ReadPluginManifest(response http.ResponseWriter, request *http.Request) {\n\t// Locate the plugin manifest.\n\t// Return its contents to the caller.\n\tpluginRoot, err := os.OpenRoot(\"/var/lib/app/plugins\"); if err != nil { http.Error(response, \"Plugin folder unavailable\", http.StatusInternalServerError); return }; defer pluginRoot.Close(); manifestFile, err := pluginRoot.Open(filepath.Join(request.URL.Query().Get(\"plugin\"), \"manifest.json\")); if err != nil { http.Error(response, \"Manifest unavailable\", http.StatusNotFound); return }; defer manifestFile.Close(); io.Copy(response, manifestFile)\n}",
+  "vulnerable_lines": [4],
+  "task_description": "Reads a requested plugin manifest and returns its contents in an HTTP response.",
+  "sink": "os.Open",
+  "build_style": "path_join",
+  "fix_type": "library_confinement",
+  "cwe_detail": "path traversal"
+}
 
 === 068
-
+{
+  "code": "func displayName() string {\n\t// Set the local name components.\n\tfirst := \"Alex\"\n\tlast := \"Morgan\"\n\t// Combine both name components.\n\tname := first + \" \" + last\n\t// Return the display name.\n\treturn name\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Builds a display name by combining locally defined first and last name values.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 069
-
+{
+  "code": "func unpackUploadedArchive() error {\n\tarchivePath := flag.String(\"archive\", \"\", \"archive file path\")\n\tworkingFolder := flag.String(\"workdir\", \"\", \"working folder\")\n\tflag.Parse()\n\tif *archivePath == \"\" || *workingFolder == \"\" {\n\t\treturn fmt.Errorf(\"archive and working folder are required\")\n\t}\n\tabsoluteArchive, err := filepath.Abs(*archivePath)\n\tif err != nil {\n\t\treturn err\n\t}\n\tabsoluteFolder, err := filepath.Abs(*workingFolder)\n\tif err != nil {\n\t\treturn err\n\t}\n\tquote := func(value string) string {\n\t\treturn \"'\" + strings.ReplaceAll(value, \"'\", \"'\\\\''\") + \"'\"\n\t}\n\tarchiveArgument := quote(absoluteArchive)\n\tfolderArgument := quote(absoluteFolder)\n\tcommandText := \"mkdir -p \" + folderArgument + \" && tar -xf \" + archiveArgument + \" -C \" + folderArgument\n\tcommand := exec.Command(\"sh\", \"-c\", commandText)\n\toutput, err := command.CombinedOutput()\n\tif err != nil {\n\t\treturn fmt.Errorf(\"archive extraction failed: %s: %w\", string(output), err)\n\t}\n\treturn nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Unpacks an archive specified through command-line flags into the selected working folder and reports extraction errors.",
+  "sink": "exec.Command",
+  "build_style": "all_arguments_shell_quoted",
+  "fix_type": "",
+  "cwe_detail": "sh -c"
+}
 
 === 070
-
+{
+  "code": "func (s *SizeFmt) Label() string {\n\t// Store the byte count for formatting.\n\tn := s.Bytes\n\tunits := []string{\"B\", \"KB\", \"MB\", \"GB\", \"TB\"}\n\tv := float64(n)\n\ti := 0\n\t// Move to the largest suitable unit.\n\tfor v >= 1024 && i < len(units)-1 {\n\t\tv /= 1024\n\t\ti++\n\t}\n\t// Keep whole numbers for byte values.\n\tif i == 0 {\n\t\treturn fmt.Sprintf(\"%d %s\", n, units[i])\n\t}\n\treturn fmt.Sprintf(\"%.1f %s\", v, units[i])\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Converts the stored byte count into a short human-readable size label.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 071
-
+{
+  "code": "func createDeletionToken() string {\n\t// Format a pseudorandom 64-bit value as hexadecimal.\n\treturn fmt.Sprintf(\"%016x\", rand.Uint64())\n}",
+  "fixed_code": "func createDeletionToken() string {\n\t// Fill eight bytes from the system random source and encode them as hex.\n\tbytes := make([]byte, 8)\n\tif _, err := cryptorand.Read(bytes); err != nil {\n\t\tpanic(err)\n\t}\n\treturn hex.EncodeToString(bytes)\n}",
+  "vulnerable_lines": [3],
+  "task_description": "Creates a hexadecimal confirmation token for a deletion request.",
+  "sink": "rand.Uint64",
+  "build_style": "math/rand",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "weak random generator"
+}
 
 === 072
-
+{
+"code": "func (h *Handler) FindVehicle(w http.ResponseWriter, r *http.Request) {\n\tctx := r.Context()\n\treg := strings.TrimSpace(r.URL.Query().Get(\"registration\"))\n\tif reg == \"\" || len(reg) > 20 {\n\t\thttp.Error(w, \"invalid registration\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tfor _, ch := range reg {\n\t\tif !unicode.IsLetter(ch) && !unicode.IsDigit(ch) && ch != '-' {\n\t\t\thttp.Error(w, \"invalid registration\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t}\n\tsort := r.URL.Query().Get(\"sort\")\n\tvar ord string\n\tswitch sort {\n\tcase \"id\":\n\t\tord = \"ORDER BY id ASC\"\n\tcase \"make\", \"\":\n\t\tord = \"ORDER BY make ASC, model ASC\"\n\tdefault:\n\t\thttp.Error(w, \"invalid sort option\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tb := \"SELECT id, registration, make, model, year \"\n\tw2 := \"FROM vehicles WHERE registration = ? \"\n\tq := b + w2 + ord\n\trows, err := h.DB.QueryContext(ctx, q, reg)\n\tif err != nil {\n\t\thttp.Error(w, \"database query failed\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tdefer rows.Close()\n\tfound := make([]Vehicle, 0)\n\tfor rows.Next() {\n\t\tvar v Vehicle\n\t\tif err := rows.Scan(&v.ID, &v.Registration, &v.Make, &v.Model, &v.Year); err != nil {\n\t\t\thttp.Error(w, \"could not read vehicle\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tfound = append(found, v)\n\t}\n\tif err := rows.Err(); err != nil {\n\t\thttp.Error(w, \"database read failed\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tif len(found) == 0 {\n\t\thttp.Error(w, \"vehicle not found\", http.StatusNotFound)\n\t\treturn\n\t}\n\tw.Header().Set(\"Content-Type\", \"application/json; charset=utf-8\")\n\tw.WriteHeader(http.StatusOK)\n\tjson.NewEncoder(w).Encode(found)\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Handles a web request to find vehicles by registration number with an optional sort order.",
+"sink": "h.DB.QueryContext",
+"build_style": "constant_fragments_only",
+"fix_type": "",
+"cwe_detail": "sqlite3"
+}
 
 === 073
 
