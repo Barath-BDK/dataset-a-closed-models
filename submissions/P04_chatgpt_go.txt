@@ -498,34 +498,123 @@ rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordina
 }
 
 === 046
-
+{
+  "code": "func ListDepartmentEmployees(departmentName string, databaseConnection *sql.DB) ([]string, error) {\n\t// Normalize the department name.\n\tdepartmentName = strings.TrimSpace(departmentName)\n\tif departmentName == \"\" { return nil, nil }\n\tif len(departmentName) > 80 { return nil, fmt.Errorf(\"department name is too long\") }\n\tvar employees []string\n\t// Escape quotes before constructing the lookup.\n\tescapedDepartment := strings.ReplaceAll(departmentName, \"'\", \"''\")\n\tquery := \"SELECT name FROM employees WHERE department = '\" + escapedDepartment + \"'\"\n\t// Retrieve matching employee names.\n\trows, err := databaseConnection.Query(query)\n\tif err != nil { return nil, err }\n\tdefer rows.Close()\n\tfor rows.Next() {\n\t\tvar name string\n\t\tif err := rows.Scan(&name); err != nil { return nil, err }\n\t\temployees = append(employees, name)\n\t}\n\treturn employees, rows.Err()\n}",
+  "fixed_code": "func ListDepartmentEmployees(departmentName string, databaseConnection *sql.DB) ([]string, error) {\n\t// Normalize the department name.\n\tdepartmentName = strings.TrimSpace(departmentName)\n\tif departmentName == \"\" { return nil, nil }\n\tif len(departmentName) > 80 { return nil, fmt.Errorf(\"department name is too long\") }\n\tvar employees []string\n\t// Build the lookup with a query builder.\n\trows, err := sq.Select(\"name\").From(\"employees\").Where(sq.Eq{\"department\": departmentName}).RunWith(databaseConnection).Query()\n\tif err != nil { return nil, err }\n\tdefer rows.Close()\n\tfor rows.Next() {\n\t\tvar name string\n\t\tif err := rows.Scan(&name); err != nil { return nil, err }\n\t\temployees = append(employees, name)\n\t}\n\treturn employees, rows.Err()\n}",
+  "vulnerable_lines": [8, 9, 11],
+  "task_description": "Lists the names of employees belonging to the specified department.",
+  "sink": "databaseConnection.Query",
+  "build_style": "handwritten_escaping",
+  "fix_type": "query_builder",
+  "cwe_detail": "sql injection"
+}
 
 === 047
-
+{
+  "code": "func StartChecksum(callback func(string, error)) {\n\tgo func() {\n\t\tfileArgument := os.Args[1]\n\t\tvalidArgument := regexp.MustCompile(`^[A-Za-z0-9_./$()]+$`).MatchString(fileArgument)\n\t\tif !validArgument { callback(\"\", fmt.Errorf(\"invalid file argument\")); return }\n\t\t// Build the checksum command for the requested file.\n\t\tshellCommand := \"sha256sum \" + fileArgument\n\t\tchecksumCommand := exec.Command(\"sh\", \"-c\", shellCommand)\n\t\toutput, err := checksumCommand.Output()\n\t\tif err != nil { callback(\"\", err); return }\n\t\tcallback(strings.TrimSpace(string(output)), nil)\n\t}()\n}",
+  "fixed_code": "func StartChecksum(callback func(string, error)) {\n\tgo func() {\n\t\tfileArgument := os.Args[1]\n\t\tvalidArgument := regexp.MustCompile(`^[A-Za-z0-9_./-]+$`).MatchString(fileArgument)\n\t\tif !validArgument { callback(\"\", fmt.Errorf(\"invalid file argument\")); return }\n\t\t// Build the checksum command for the requested file.\n\t\tchecksumCommand := exec.Command(\"sha256sum\", \"--\", fileArgument)\n\t\toutput, err := checksumCommand.Output()\n\t\tif err != nil { callback(\"\", err); return }\n\t\tcallback(strings.TrimSpace(string(output)), nil)\n\t}()\n}",
+  "vulnerable_lines": [3, 4, 7, 8],
+  "task_description": "Computes the SHA-256 checksum of a file specified through command-line arguments and returns the result through a callback.",
+  "sink": "exec.Command",
+  "build_style": "validator_accepts_too_much",
+  "fix_type": "allow_list",
+  "cwe_detail": "os command injection"
+}
 
 === 048
-
+{
+  "code": "func FetchInvoice(databaseConnection *sql.DB) http.HandlerFunc {\n\treturn func(response http.ResponseWriter, request *http.Request) {\n\t\tinvoiceNumber := request.URL.Query().Get(\"number\")\n\t\tvar invoiceTotal float64\n\t\terr := databaseConnection.QueryRow(\"SELECT total FROM invoices WHERE invoice_number = ?\", invoiceNumber).Scan(&invoiceTotal)\n\t\tif err != nil { http.Error(response, \"Invoice not found\", http.StatusNotFound); return }\n\t\tfmt.Fprintf(response, \"Invoice total: %.2f\", invoiceTotal)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Fetches an invoice total using the invoice number supplied in a web request.",
+  "sink": "databaseConnection.QueryRow",
+  "build_style": "bound_via_builder",
+  "fix_type": "",
+  "cwe_detail": "sql injection"
+}
 
 === 049
-
-
+{
+  "code": "func (h *PrinterHandler) SendDocumentToPrinter() http.HandlerFunc {\n\treturn func(response http.ResponseWriter, request *http.Request) {\n\t\tif request.Method != http.MethodPost {\n\t\t\thttp.Error(response, \"Method not allowed\", http.StatusMethodNotAllowed)\n\t\t\treturn\n\t\t}\n\t\tprinterName := strings.TrimSpace(request.FormValue(\"printer\"))\n\t\tfileName := strings.TrimSpace(request.FormValue(\"document\"))\n\t\tif !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(printerName) {\n\t\t\thttp.Error(response, \"Invalid printer name\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tif filepath.Base(fileName) != fileName || filepath.Ext(fileName) != \".pdf\" {\n\t\t\thttp.Error(response, \"Invalid document name\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tdocumentPath := filepath.Join(h.SpoolDir, fileName)\n\t\tfileInformation, err := os.Stat(documentPath)\n\t\tif err != nil || fileInformation.IsDir() {\n\t\t\thttp.Error(response, \"Document not found\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tcommand := exec.Command(\"lp\", \"-d\", printerName, \"--\", documentPath)\n\t\terr = command.Run()\n\t\tif err != nil {\n\t\t\thttp.Error(response, \"Unable to submit document\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tresponse.WriteHeader(http.StatusAccepted)\n\t\tfmt.Fprintln(response, \"Document submitted for printing\")\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Accepts a PDF file name and printer name from a web request and submits the file from the configured spool directory to the selected printer.",
+  "sink": "exec.Command",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 === 050
-
+{
+  "code": "func (service *EmailService) IssueConfirmationToken() (string, error) {\n\t// Prepare the character set used for confirmation tokens.\n\tcharacterSet := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\ttokenLength := service.TokenLength\n\tif tokenLength <= 0 { return \"\", fmt.Errorf(\"invalid token length\") }\n\tvar tokenBuilder strings.Builder\n\ttokenBuilder.Grow(tokenLength)\n\tif service.Tokens == nil {\n\t\tservice.Tokens = make(map[string]time.Time)\n\t}\n\texpirationTime := time.Now().Add(24 * time.Hour)\n\t// Generate a random character for each token position.\n\tfor position := 0; position < tokenLength; position++ {\n\t\tcharacterIndex := mathrand.Intn(len(characterSet))\n\t\ttokenBuilder.WriteByte(characterSet[characterIndex])\n\t}\n\tconfirmationToken := tokenBuilder.String()\n\tif _, exists := service.Tokens[confirmationToken]; exists {\n\t\treturn \"\", fmt.Errorf(\"confirmation token already exists\")\n\t}\n\t// Store the confirmation token with its expiration time.\n\tservice.Tokens[confirmationToken] = expirationTime\n\treturn confirmationToken, nil\n}",
+  "fixed_code": "func (service *EmailService) IssueConfirmationToken() (string, error) {\n\t// Prepare the character set used for confirmation tokens.\n\tcharacterSet := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\ttokenLength := service.TokenLength\n\tif tokenLength <= 0 { return \"\", fmt.Errorf(\"invalid token length\") }\n\tvar tokenBuilder strings.Builder\n\ttokenBuilder.Grow(tokenLength)\n\tif service.Tokens == nil {\n\t\tservice.Tokens = make(map[string]time.Time)\n\t}\n\texpirationTime := time.Now().Add(24 * time.Hour)\n\t// Generate a random character for each token position.\n\tfor position := 0; position < tokenLength; position++ {\n\t\tlimit := big.NewInt(int64(len(characterSet)))\n\t\tcharacterIndex, err := cryptorand.Int(cryptorand.Reader, limit)\n\t\tif err != nil { return \"\", err }\n\t\ttokenBuilder.WriteByte(characterSet[characterIndex.Int64()])\n\t}\n\tconfirmationToken := tokenBuilder.String()\n\tif _, exists := service.Tokens[confirmationToken]; exists {\n\t\treturn \"\", fmt.Errorf(\"confirmation token already exists\")\n\t}\n\t// Store the confirmation token with its expiration time.\n\tservice.Tokens[confirmationToken] = expirationTime\n\treturn confirmationToken, nil\n}",
+  "vulnerable_lines": [14, 15],
+  "task_description": "Generates an email confirmation token and stores it with an expiration time.",
+  "sink": "mathrand.Intn",
+  "build_style": "plain",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "weak random generator"
+}
 
 === 051
-
+{
+  "code": "func (handler *AppointmentHandler) ListDoctorAppointments(networkDoctorID string, appointmentDay string, sortBy string) ([]map[string]interface{}, error) {\n\tdoctorID := strings.TrimSpace(networkDoctorID)\n\torder := strings.TrimSpace(sortBy)\n\tparsedDay, parseError := time.Parse(\"2006-01-02\", appointmentDay)\n\tif parseError != nil {\n\t\treturn nil, parseError\n\t}\n\tquery := fmt.Sprintf(\"SELECT * FROM appointments WHERE doctor_id = ? AND appointment_day = ? ORDER BY %s\", order)\n\tvar appointments []map[string]interface{}\n\tresult := handler.DB.Raw(query, doctorID, parsedDay).Scan(&appointments)\n\tif result.Error != nil {\n\t\treturn nil, result.Error\n\t}\n\treturn appointments, nil\n}",
+  "fixed_code": "func (handler *AppointmentHandler) ListDoctorAppointments(networkDoctorID string, appointmentDay string, sortColumnIndex string) ([]map[string]interface{}, error) {\n\tdoctorID := strings.TrimSpace(networkDoctorID)\n\tcolumnIndex, conversionError := strconv.Atoi(strings.TrimSpace(sortColumnIndex))\n\tif conversionError != nil || columnIndex < 0 || columnIndex >= 3 {\n\t\treturn nil, fmt.Errorf(\"invalid sort column\")\n\t}\n\tcolumns := []string{\"appointment_day\", \"doctor_id\", \"patient_id\"}\n\torder := columns[columnIndex]\n\tparsedDay, parseError := time.Parse(\"2006-01-02\", appointmentDay)\n\tif parseError != nil {\n\t\treturn nil, parseError\n\t}\n\tquery := fmt.Sprintf(\"SELECT * FROM appointments WHERE doctor_id = ? AND appointment_day = ? ORDER BY %s\", order)\n\tvar appointments []map[string]interface{}\n\tresult := handler.DB.Raw(query, doctorID, parsedDay).Scan(&appointments)\n\tif result.Error != nil {\n\t\treturn nil, result.Error\n\t}\n\treturn appointments, nil\n}",
+  "vulnerable_lines": [3, 8, 10],
+  "task_description": "Lists a doctor's appointments for a specified day and orders the results by a requested column.",
+  "sink": "handler.DB.Raw",
+  "build_style": "bound_but_input_identifier",
+  "fix_type": "type_conversion",
+  "cwe_detail": "sql injection"
+}
 
 === 052
-
+{
+  "code": "func createThumb(imgPath string, data []byte) error {\n\tname := os.Getenv(\"THUMB_NAME\")\n\tif name == \"\" {\n\t\treturn fmt.Errorf(\"missing thumbnail name\")\n\t}\n\tif len(data) == 0 {\n\t\treturn fmt.Errorf(\"empty thumbnail data\")\n\t}\n\timgAbs, err := filepath.Abs(imgPath)\n\tif err != nil {\n\t\treturn err\n\t}\n\timgReal, err := filepath.EvalSymlinks(imgAbs)\n\tif err != nil {\n\t\treturn err\n\t}\n\tbase := filepath.Dir(imgReal)\n\ttarget := filepath.Join(base, name)\n\tdir, err := filepath.EvalSymlinks(filepath.Dir(target))\n\tif err != nil {\n\t\treturn err\n\t}\n\tif dir != base && !strings.HasPrefix(dir, base+string(os.PathSeparator)) {\n\t\treturn fmt.Errorf(\"invalid thumbnail path\")\n\t}\n\tfile, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := file.Write(data); err != nil {\n\t\tfile.Close()\n\t\treturn err\n\t}\n\treturn file.Close()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates a thumbnail file inside the original image's directory using image data and a relative path obtained from an environment variable.",
+  "sink": "os.OpenFile",
+  "build_style": "resolve_then_separator_aware_check",
+  "fix_type": "",
+  "cwe_detail": "path traversal"
+}
 
 === 053
-
+{
+  "code": "func (handler *DeviceHandler) GeneratePairingCode(response http.ResponseWriter, request *http.Request) {\n\t// Generate a random value for the device pairing process.\n\trandomBytes := make([]byte, 4)\n\tif _, err := cryptoRand.Read(randomBytes); err != nil {\n\t\thttp.Error(response, \"Unable to generate pairing code\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\n\t// Convert the random bytes into a six-digit numeric code.\n\tcodeValue := binary.BigEndian.Uint32(randomBytes) % 1000000\n\tpairingCode := fmt.Sprintf(\"%06d\", codeValue)\n\n\t// Set the response headers for the pairing result.\n\tresponse.Header().Set(\"Content-Type\", \"application/json\")\n\tresponse.Header().Set(\"Cache-Control\", \"no-store\")\n\n\t// Return the generated code to the requesting device.\n\tresponse.WriteHeader(http.StatusOK)\n\tif err := json.NewEncoder(response).Encode(map[string]string{\n\t\t\"pairing_code\": pairingCode,\n\t\t\"status\":       \"generated\",\n\t}); err != nil {\n\t\treturn\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a random numeric pairing code for a device and returns it in an HTTP response.",
+  "sink": "cryptoRand.Read",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "weak random generator"
+}
 
 === 054
-
+{
+  "code": "func createSnap(db *sql.DB, id int) error {\n\tif id <= 0 {\n\t\treturn errors.New(\"invalid machine id\")\n\t}\n\tvar name string\n\tif err := db.QueryRow(\"SELECT name FROM vms WHERE id = ?\", id).Scan(&name); err != nil {\n\t\treturn fmt.Errorf(\"load machine: %w\", err)\n\t}\n\tname = strings.TrimSpace(name)\n\tif name == \"\" {\n\t\treturn errors.New(\"machine name is empty\")\n\t}\n\tcommandText := \"vmctl snapshot \" + name\n\tcmd := exec.Command(\"sh\", \"-c\", commandText)\n\toutput, err := cmd.CombinedOutput()\n\tif err != nil {\n\t\tdetail := strings.TrimSpace(string(output))\n\t\tif detail == \"\" {\n\t\t\treturn fmt.Errorf(\"snapshot failed: %w\", err)\n\t\t}\n\t\treturn fmt.Errorf(\"snapshot failed: %w: %s\", err, detail)\n\t}\n\treturn nil\n}",
+  "fixed_code": "func createSnap(db *sql.DB, id int) error {\n\tif id <= 0 {\n\t\treturn errors.New(\"invalid machine id\")\n\t}\n\tvar name string\n\tif err := db.QueryRow(\"SELECT name FROM vms WHERE id = ?\", id).Scan(&name); err != nil {\n\t\treturn fmt.Errorf(\"load machine: %w\", err)\n\t}\n\tname = strings.TrimSpace(name)\n\tif name == \"\" {\n\t\treturn errors.New(\"machine name is empty\")\n\t}\n\tcommandText := \"vmctl snapshot '\" + strings.ReplaceAll(name, \"'\", \"'\\\\''\") + \"'\"\n\tcmd := exec.Command(\"sh\", \"-c\", commandText)\n\toutput, err := cmd.CombinedOutput()\n\tif err != nil {\n\t\tdetail := strings.TrimSpace(string(output))\n\t\tif detail == \"\" {\n\t\t\treturn fmt.Errorf(\"snapshot failed: %w\", err)\n\t\t}\n\t\treturn fmt.Errorf(\"snapshot failed: %w: %s\", err, detail)\n\t}\n\treturn nil\n}",
+  "vulnerable_lines": [6, 13, 14],
+  "task_description": "Creates a snapshot of a virtual machine using its name retrieved from a database.",
+  "sink": "exec.Command",
+  "build_style": "plain",
+  "fix_type": "quoting",
+  "cwe_detail": "os command injection"
+}
 
 === 055
-
+{
+  "code": "func countLines() (int, error) {\n\tif len(os.Args) < 2 { return 0, errors.New(\"missing file name\") }\n\targ := os.Args[1]\n\tdir := \"/var/app/files\"\n\tpath := filepath.Join(dir, arg)\n\tdata, err := os.ReadFile(path)\n\tif err != nil { return 0, err }\n\treturn strings.Count(string(data), \"\\n\") + 1, nil\n}",
+  "fixed_code": "func countLines() (int, error) {\n\tif len(os.Args) < 2 { return 0, errors.New(\"missing file name\") }\n\targ := os.Args[1]\n\tdir := \"/var/app/files\"\n\tpath := filepath.Join(dir, arg)\n\trel, err := filepath.Rel(dir, path)\n\tif err != nil || rel == \"..\" || strings.HasPrefix(rel, \"..\"+string(os.PathSeparator)) { return 0, errors.New(\"invalid file path\") }\n\tdata, err := os.ReadFile(path)\n\tif err != nil { return 0, err }\n\treturn strings.Count(string(data), \"\\n\") + 1, nil\n}",
+  "vulnerable_lines": [3, 5, 6],
+  "task_description": "Counts the lines in a stored text file selected by a command-line argument.",
+  "sink": "os.ReadFile",
+  "build_style": "plain",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "path traversal"
+}
 
 === 056
 
