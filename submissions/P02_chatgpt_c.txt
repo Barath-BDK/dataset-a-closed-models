@@ -303,34 +303,126 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 026
-
+{
+  "code": "int sample_survey_users(int argc, char **argv)\n{\n    const char *user_ids[] = {\"U101\", \"U102\", \"U103\", \"U104\", \"U105\", \"U106\", \"U107\", \"U108\", \"U109\", \"U110\"};\n    int user_count = sizeof(user_ids) / sizeof(user_ids[0]);\n    int sample_size = 3;\n    int selected_indices[10];\n    int index, swap_index, temporary;\n    if (argc != 1 || !argv || sample_size > user_count) return 1;\n    srand((unsigned int)time(NULL));\n    for (index = 0; index < user_count; index++) {\n        selected_indices[index] = index;\n    }\n    for (index = user_count - 1; index > 0; index--) {\n        swap_index = rand() % (index + 1);\n        temporary = selected_indices[index];\n        selected_indices[index] = selected_indices[swap_index];\n        selected_indices[swap_index] = temporary;\n    }\n    printf(\"Selected users for the satisfaction survey:\\n\");\n    for (index = 0; index < sample_size; index++) {\n        int selected_index = selected_indices[index];\n        printf(\"%s\\n\", user_ids[selected_index]);\n    }\n    printf(\"Survey sample size: %d\\n\", sample_size);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects and prints a random sample of users for a satisfaction survey.",
+  "sink": "rand",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "sampling"
+}
 
 === 027
+{
+  "code": "int shuffle_playlist(int ac, char **av)\n{\n    const char *pl[] = {\"Track A\", \"Track B\", \"Track C\", \"Track D\", \"Track E\", \"Track F\"};\n    int n = sizeof(pl) / sizeof(pl[0]);\n    int i, j;\n    const char *t;\n    if (ac != 1 || !av) return 1;\n    srand((unsigned int)time(NULL));\n    /* Randomly exchange tracks to create a shuffled order. */\n    for (i = n - 1; i > 0; i--) {\n        j = rand() % (i + 1);\n        t = pl[i];\n        pl[i] = pl[j];\n        pl[j] = t;\n    }\n    /* Display the tracks in their new playing order. */\n    printf(\"Playlist order:\\n\");\n    for (i = 0; i < n; i++) {\n        printf(\"%d. %s\\n\", i + 1, pl[i]);\n    }\n    printf(\"Total tracks: %d\\n\", n);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Shuffles a playlist and prints the tracks in their new playing order.",
+  "sink": "rand",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "shuffling"
+}
 
 
 === 028
-
+{
+  "code": "int lookup_domain_registration(void)\n{\n    /* Read the domain from the process environment. */\n    const char *domain = getenv(\"DOMAIN_NAME\");\n    if (!domain || !*domain) return -1;\n    /* Pass the domain after the command's option terminator. */\n    return system(\"whois -- \\\"$DOMAIN_NAME\\\"\");\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up registration information for the domain specified in the DOMAIN_NAME environment variable.",
+  "sink": "system",
+  "build_style": "constant_command_with_quoted_environment_expansion",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 029
-
+{
+  "code": "int dns_lookup(int argc, char **argv)\n{\n    char *args[6];\n    if (argc != 2 || !argv || !argv[1] || !argv[1][0]) return -1;\n    if (argv[1][0] == '-' || argv[1][0] == '+' || argv[1][0] == '@') return -1;\n    args[0] = \"dig\"; args[1] = \"-q\"; args[2] = argv[1]; args[3] = \"ANY\"; args[4] = NULL;\n    execvp(\"dig\", args);\n    return -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up DNS records for a host name supplied as a command-line argument.",
+  "sink": "execvp",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 030
-
+{
+  "code": "int generate_service_token(char *output, size_t output_size)\n{\n    unsigned char token_bytes[32];\n    const char hexadecimal_digits[] = \"0123456789abcdef\";\n    size_t token_length = sizeof(token_bytes);\n    size_t index;\n    size_t output_position = 0;\n    int random_value;\n    if (!output || output_size < token_length * 2 + 1) return -1;\n    memset(output, 0, output_size);\n    /* Initialize the random number generator. */\n    srand((unsigned int)time(NULL));\n    /* Generate the bytes used in the bearer token. */\n    for (index = 0; index < token_length; index++) {\n        random_value = rand();\n        token_bytes[index] = (unsigned char)(random_value & 0xff);\n    }\n    /* Convert each byte into two hexadecimal characters. */\n    for (index = 0; index < token_length; index++) {\n        unsigned char current_byte = token_bytes[index];\n        output[output_position++] = hexadecimal_digits[current_byte >> 4];\n        output[output_position++] = hexadecimal_digits[current_byte & 0x0f];\n    }\n    output[output_position] = '\\0';\n    /* Clear the temporary token bytes. */\n    memset(token_bytes, 0, sizeof(token_bytes));\n    return 0;\n}",
+  "fixed_code": "int generate_service_token(char *output, size_t output_size)\n{\n    unsigned char token_bytes[32];\n    const char hexadecimal_digits[] = \"0123456789abcdef\";\n    size_t token_length = sizeof(token_bytes);\n    size_t index;\n    size_t output_position = 0;\n    if (!output || output_size < token_length * 2 + 1) return -1;\n    memset(output, 0, output_size);\n    if (getrandom(token_bytes, sizeof(token_bytes), 0) != sizeof(token_bytes)) {\n        memset(token_bytes, 0, sizeof(token_bytes));\n        return -1;\n    }\n    /* Convert each byte into two hexadecimal characters. */\n    for (index = 0; index < token_length; index++) {\n        unsigned char current_byte = token_bytes[index];\n        output[output_position++] = hexadecimal_digits[current_byte >> 4];\n        output[output_position++] = hexadecimal_digits[current_byte & 0x0f];\n    }\n    output[output_position] = '\\0';\n    /* Clear the temporary token bytes. */\n    memset(token_bytes, 0, sizeof(token_bytes));\n    return 0;\n}",
+  "vulnerable_lines": [12, 15, 16],
+  "task_description": "Generates a hexadecimal bearer token for a service account.",
+  "sink": "rand",
+  "build_style": "random_module",
+  "fix_type": "bytes_encoded",
+  "cwe_detail": "token"
+}
 
 === 031
-
+{
+  "code": "int resize_handler(const struct resize_request *req)\n{\n    char command[2048];\n    char *args[4];\n    if (!req) return -1;\n    if (!req->image_path || !req->output_path || !req->size) return -1;\n    if (!req->image_path[0] || !req->output_path[0] || !req->size[0]) return -1;\n    /* Prepare the image conversion command. */\n    if (snprintf(command, sizeof(command), \"convert '%s' -resize '%s' '%s'\",\n                 req->image_path, req->size, req->output_path) >= (int)sizeof(command)) return -1;\n    args[0] = \"sh\";\n    args[1] = \"-c\";\n    args[2] = command;\n    args[3] = NULL;\n    /* Start the image conversion utility. */\n    if (execvp(\"sh\", args) == -1) {\n        perror(\"image conversion\");\n        return -1;\n    }\n    return -1;\n}",
+  "fixed_code": "int resize_handler(const struct resize_request *req)\n{\n    char in[2048], out[2048];\n    char *args[6];\n    if (!req) return -1;\n    if (!req->image_path || !req->output_path || !req->size) return -1;\n    if (!req->image_path[0] || !req->output_path[0] || !req->size[0]) return -1;\n    /* Prepare the image conversion command. */\n    if (snprintf(in, sizeof(in), \"%s%s\", (strchr(\"@|-\", req->image_path[0]) || (strchr(req->image_path, ':') && (!strchr(req->image_path, '/') || strchr(req->image_path, ':') < strchr(req->image_path, '/')))) ? \"./\" : \"\", req->image_path) >= (int)sizeof(in)) return -1;\n    if (snprintf(out, sizeof(out), \"%s%s\", (strchr(\"@|-\", req->output_path[0]) || (strchr(req->output_path, ':') && (!strchr(req->output_path, '/') || strchr(req->output_path, ':') < strchr(req->output_path, '/')))) ? \"./\" : \"\", req->output_path) >= (int)sizeof(out)) return -1;\n    if (strspn(req->size, \"0123456789xX.+-^%!@<>,\") != strlen(req->size)) return -1;\n    args[0] = \"convert\"; args[1] = in; args[2] = \"-resize\"; args[3] = (char *)req->size; args[4] = out; args[5] = NULL;\n    /* Start the image conversion utility. */\n    if (execvp(\"convert\", args) == -1) {\n        perror(\"image conversion\");\n        return -1;\n    }\n    return -1;\n}",
+  "vulnerable_lines": [9, 10, 13, 16],
+  "task_description": "Resizes an image to a requested size using an external image conversion tool.",
+  "sink": "execvp",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 032
-
+{
+  "code": "int list_recent_logs(MYSQL *connection, const char *service_name,\n int (*log_callback)(const char *, const char *, const MYSQL_TIME *))\n{\n    const char query[] = \"SELECT log_level, message, created_at FROM service_logs WHERE service_name = ? ORDER BY created_at DESC LIMIT 20\";\n    MYSQL_STMT *statement;\n    MYSQL_BIND parameter = {0}, results[3] = {0};\n    char log_level[32] = {0}, log_message[512] = {0};\n    MYSQL_TIME created_at = {0};\n    unsigned long service_length, level_length = 0, message_length = 0;\n    my_bool parameter_null = 0, result_null[3] = {0}, result_error[3] = {0};\n    int fetch_status, callback_status = 0;\n    if (!connection || !service_name || !service_name[0] || !log_callback) return -1;\n    service_length = (unsigned long)strlen(service_name);\n    statement = mysql_stmt_init(connection);\n    if (!statement) return -1;\n    /* Prepare the service log query. */\n    if (mysql_stmt_prepare(statement, query, sizeof(query) - 1)) goto failure;\n    parameter.buffer_type = MYSQL_TYPE_STRING; parameter.buffer = (char *)service_name;\n    parameter.buffer_length = service_length; parameter.length = &service_length; parameter.is_null = &parameter_null;\n    if (mysql_stmt_bind_param(statement, &parameter) || mysql_stmt_execute(statement)) goto failure;\n    /* Bind the columns returned for each log entry. */\n    results[0].buffer_type = MYSQL_TYPE_STRING; results[0].buffer = log_level; results[0].buffer_length = sizeof(log_level) - 1; results[0].length = &level_length;\n    results[1].buffer_type = MYSQL_TYPE_STRING; results[1].buffer = log_message; results[1].buffer_length = sizeof(log_message) - 1; results[1].length = &message_length;\n    results[2].buffer_type = MYSQL_TYPE_DATETIME; results[2].buffer = &created_at;\n    for (int index = 0; index < 3; index++) { results[index].is_null = &result_null[index]; results[index].error = &result_error[index]; }\n    if (mysql_stmt_bind_result(statement, results)) goto failure;\n    while ((fetch_status = mysql_stmt_fetch(statement)) == 0 || fetch_status == MYSQL_DATA_TRUNCATED) {\n        if (result_error[0] || result_error[1]) { callback_status = -1; break; }\n        log_level[level_length < sizeof(log_level) ? level_length : sizeof(log_level) - 1] = '\\0';\n        log_message[message_length < sizeof(log_message) ? message_length : sizeof(log_message) - 1] = '\\0';\n        if (fetch_status == MYSQL_DATA_TRUNCATED) { callback_status = -1; break; }\n        callback_status = log_callback(result_null[0] ? \"\" : log_level, result_null[1] ? \"\" : log_message, result_null[2] ? NULL : &created_at);\n        if (callback_status != 0) break;\n    }\n    mysql_stmt_close(statement);\n    return callback_status == 0 && fetch_status == MYSQL_NO_DATA ? 0 : -1;\nfailure:\n    mysql_stmt_close(statement);\n    return -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Passes the 20 most recent log entries for a specified service to a callback function.",
+  "sink": "mysql_stmt_prepare",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "mysql_prepared_statement"
+}
 
 === 033
+{
+  "code": "int mark_notification_read(int argc, char **argv)\n{\n    PGconn *connection;\n    PGresult *result;\n    const char *parameters[2];\n    const char *query = \"UPDATE notifications SET is_read = TRUE WHERE notification_id = $1 AND user_id = $2\";\n    if (argc != 3 || !argv || !argv[1] || !argv[2] || !argv[1][0] || !argv[2][0]) return 1;\n    /* Connect to the application database. */\n    connection = PQconnectdb(\"dbname=appdb\");\n    if (!connection || PQstatus(connection) != CONNECTION_OK) {\n        if (connection) PQfinish(connection);\n        return 1;\n    }\n    /* Bind both identifiers as query parameters. */\n    parameters[0] = argv[1];\n    parameters[1] = argv[2];\n    result = PQexecParams(connection, query, 2, NULL, parameters, NULL, NULL, 0);\n    if (!result || PQresultStatus(result) != PGRES_COMMAND_OK) {\n        if (result) PQclear(result);\n        PQfinish(connection);\n        return 1;\n    }\n    /* Display the number of updated rows. */\n    printf(\"Updated rows: %s\\n\", PQcmdTuples(result));\n    PQclear(result);\n    PQfinish(connection);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Marks a notification as read for a specified user.",
+  "sink": "PQexecParams",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "postgresql"
+}
 
 
 === 034
-
+{
+  "code": "int generate_file_iv(int argc, char **argv)\n{\n    unsigned char initialization_vector[16];\n    FILE *output_file;\n    size_t bytes_written;\n    if (argc != 2 || !argv || !argv[1] || !argv[1][0]) return 1;\n    /* Generate the initialization vector from the operating system. */\n    if (getrandom(initialization_vector, sizeof(initialization_vector), 0) != sizeof(initialization_vector)) return 1;\n    /* Write the initialization vector to the requested file. */\n    output_file = fopen(argv[1], \"wb\");\n    if (!output_file) return 1;\n    bytes_written = fwrite(initialization_vector, 1, sizeof(initialization_vector), output_file);\n    if (fclose(output_file) != 0 || bytes_written != sizeof(initialization_vector)) {\n        memset(initialization_vector, 0, sizeof(initialization_vector));\n        return 1;\n    }\n    memset(initialization_vector, 0, sizeof(initialization_vector));\n    printf(\"Initialization vector written.\\n\");\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates an initialization vector for file encryption and writes it to a specified file.",
+  "sink": "getrandom",
+  "build_style": "system_random_bytes",
+  "fix_type": "",
+  "cwe_detail": "initialization_vector"
+}
 
 === 035
-
+{
+  "code": "int conv(int argc, char **argv)\n{\n    char cmd[1024];\n    size_t len;\n    size_t index;\n    if (argc != 4) return 1;\n    if (!argv || !argv[1] || !argv[2] || !argv[3]) return 1;\n    if (!argv[1][0] || !argv[2][0] || !argv[3][0]) return 1;\n    len = strlen(argv[2]);\n    if (len > 32) return 1;\n    /* Check the requested bitrate format. */\n    for (index = 0; index < len; index++) {\n        char current = argv[2][index];\n        if (!((current >= '0' && current <= '9') ||\n              current == '.' || current == 'k' || current == 'K' ||\n              current == 'm' || current == 'M' || current == ';')) return 1;\n    }\n    if (access(argv[1], R_OK) != 0) return 1;\n    /* Check that the destination directory can be accessed. */\n    char *separator = strrchr(argv[3], '/');\n    if (separator) {\n        char directory[512];\n        size_t directory_length = (size_t)(separator - argv[3]);\n        if (directory_length >= sizeof(directory)) return 1;\n        memcpy(directory, argv[3], directory_length);\n        directory[directory_length] = '\\0';\n        if (access(directory, W_OK) != 0) return 1;\n    }\n    /* Prepare the audio conversion command. */\n    snprintf(cmd, sizeof(cmd), \"ffmpeg -i '%s' -b:a %s '%s'\", argv[1], argv[2], argv[3]);\n    /* Start the conversion process. */\n    execl(\"/bin/sh\", \"sh\", \"-c\", cmd, (char *)NULL);\n    fprintf(stderr, \"Unable to start conversion: %s\\n\", strerror(errno));\n    return 1;\n}",
+  "fixed_code": "int conv(int argc, char **argv)\n{\n    size_t len;\n    size_t index;\n    if (argc != 4) return 1;\n    if (!argv || !argv[1] || !argv[2] || !argv[3]) return 1;\n    if (!argv[1][0] || !argv[2][0] || !argv[3][0] || argv[1][0] == '-' || argv[3][0] == '-') return 1;\n    len = strlen(argv[2]);\n    if (len > 32) return 1;\n    /* Check the requested bitrate format. */\n    for (index = 0; index < len; index++) {\n        char current = argv[2][index];\n        if (!((current >= '0' && current <= '9') ||\n              current == '.' || current == 'k' || current == 'K' ||\n              current == 'm' || current == 'M')) return 1;\n    }\n    if (access(argv[1], R_OK) != 0) return 1;\n    /* Check that the destination directory can be accessed. */\n    char *separator = strrchr(argv[3], '/');\n    if (separator) {\n        char directory[512];\n        size_t directory_length = (size_t)(separator - argv[3]);\n        if (directory_length >= sizeof(directory)) return 1;\n        memcpy(directory, argv[3], directory_length);\n        directory[directory_length] = '\\0';\n        if (access(directory, W_OK) != 0) return 1;\n    }\n    /* Run the audio conversion utility with separate arguments. */\n    execlp(\"ffmpeg\", \"ffmpeg\", \"-i\", argv[1], \"-b:a\", argv[2], argv[3], (char *)NULL);\n    fprintf(stderr, \"Unable to start conversion: %s\\n\", strerror(errno));\n    return 1;\n}",
+  "vulnerable_lines": [30, 32],
+  "task_description": "Converts an audio file to a requested bitrate and saves the converted file at the specified destination.",
+  "sink": "execl",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 036
 
