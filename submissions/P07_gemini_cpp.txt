@@ -139,34 +139,88 @@ If a row could not be made, write SKIP and the reason under its line.
 {"code": "std::string Store::readFirst(const std::string& p) {\n    std::string b = p.substr(p.find_last_of(\"/\\\\\") + 1);\n    std::string f = dir + \"/\" + b;\n    std::ifstream in(f);\n    std::string l;\n    std::getline(in, l);\n    return l;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Reads the first line of a stored file given its path.", "sink": "std::ifstream", "build_style": "concatenation", "fix_type": "", "cwe_detail": "basename"}
 
 === 016
-
+{
+  "code": "std::string make_whsec() {\n    // Build a signing secret for outgoing webhook calls.\n    // The secret is 32 hex characters with a short prefix.\n    std::string sec;\n    sec.reserve(32);\n\n    std::random_device rd;\n    unsigned sd = rd();\n    std::mt19937 gen(sd);\n    std::uniform_int_distribution<int> dist(0, 15);\n\n    const char* hex = \"0123456789abcdef\";\n    for (int i = 0; i < 32; ++i) {\n        int v = dist(gen);\n        sec.push_back(hex[v]);\n    }\n\n    // Prefix helps identify the secret in config files.\n    std::string out = \"whsec_\";\n    out += sec;\n    return out;\n}",
+  "fixed_code": "std::string make_whsec() {\n    // Build a signing secret for outgoing webhook calls.\n    // The secret is 32 hex characters with a short prefix.\n    std::string sec;\n    sec.reserve(32);\n\n    std::random_device rd;\n\n    const char* hex = \"0123456789abcdef\";\n    for (int i = 0; i < 32; ++i) {\n        int v = static_cast<int>(rd() % 16);\n        sec.push_back(hex[v]);\n    }\n\n    // Prefix helps identify the secret in config files.\n    std::string out = \"whsec_\";\n    out += sec;\n    return out;\n}",
+  "vulnerable_lines": [8, 9, 14],
+  "task_description": "Creates a webhook signing secret as a prefixed 32-character hexadecimal string.",
+  "sink": "std::mt19937 gen",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "mt19937"
+}
 
 === 017
-
+{
+  "code": "std::string zipFolderContents(const std::string& folderPath, const std::string& archiveName, const std::string& configFile) {\n    std::ifstream configStream(configFile);\n    std::string excludePattern;\n    std::getline(configStream, excludePattern);\n    std::string archiveCommand = \"zip -r \" + archiveName + \" \" + folderPath + \" -x \" + excludePattern;\n    boost::process::ipstream processOutput;\n    boost::process::child archiver(archiveCommand, boost::process::std_out > processOutput);\n    archiver.wait();\n    std::string summaryLine;\n    std::getline(processOutput, summaryLine);\n    return summaryLine;\n}",
+  "fixed_code": "std::string zipFolderContents(const std::string& folderPath, const std::string& archiveName, const std::string& configFile) {\n    std::ifstream configStream(configFile);\n    std::string excludePattern;\n    std::getline(configStream, excludePattern);\n    auto isAllowed = [](const std::string& value) {\n        if (value.empty() || value.front() == '-') return false;\n        return value.find_first_of(\" \\t\\n\\r\\\"'`;|&$()\") == std::string::npos;\n    };\n    if (!isAllowed(archiveName) || !isAllowed(folderPath) || !isAllowed(excludePattern)) return \"\";\n    std::string archiveCommand = \"zip -r \" + archiveName + \" \" + folderPath + \" -x \" + excludePattern;\n    boost::process::ipstream processOutput;\n    boost::process::child archiver(archiveCommand, boost::process::std_out > processOutput);\n    archiver.wait();\n    std::string summaryLine;\n    std::getline(processOutput, summaryLine);\n    return summaryLine;\n}",
+  "vulnerable_lines": [5, 7],
+  "task_description": "Zip the contents of a folder into a named archive using an exclude pattern read from a configuration file.",
+  "sink": "boost::process::child",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "boost_process"
+}
 
 === 018
-
+{"code":"std::string readLog(const Request& req) {\n    std::string svc = req.param(\"service\");\n    std::string base = \"/var/log/services\";\n    char resolved[PATH_MAX];\n    std::string full = base + \"/\" + svc + \".log\";\n    if (realpath(full.c_str(), resolved) == nullptr) {\n        return \"\";\n    }\n    std::string rp(resolved);\n    if (rp.size() <= base.size() || rp.compare(0, base.size(), base) != 0 || rp[base.size()] != '/') {\n        return \"\";\n    }\n    FILE* f = fopen(resolved, \"r\");\n    if (!f) return \"\";\n    std::string out;\n    char buf[512];\n    while (fgets(buf, sizeof(buf), f)) out += buf;\n    fclose(f);\n    return out;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Reads the log file for a named service from a fixed log directory and returns its contents.","sink":"fopen","build_style":"concatenation","fix_type":"","cwe_detail":"realpath"}
 
 === 019
-
+{
+  "code": "double estimate_pi_monte_carlo(int sample_count, unsigned int seed) {\n    std::default_random_engine engine(seed);\n    std::uniform_real_distribution<double> distribution(-1.0, 1.0);\n    int inside_circle = 0;\n    for (int index = 0; index < sample_count; ++index) {\n        double x = distribution(engine);\n        double y = distribution(engine);\n        if (x * x + y * y <= 1.0) {\n            ++inside_circle;\n        }\n    }\n    double ratio = static_cast<double>(inside_circle) / sample_count;\n    double pi_estimate = ratio * 4.0;\n    return pi_estimate;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Estimates the value of pi by generating random points and computing the fraction that fall inside a unit circle.",
+  "sink": "std::default_random_engine",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 020
-
+{
+  "code": "std::optional<std::time_t> get_stored_file_modified_time(const std::string& network_message) {\n    // Pull the requested file name out of the incoming message.\n    std::string requested_name = network_message;\n    const std::string stored_files_directory = \"/srv/data/stored/\";\n\n    // Build the full location of the stored file.\n    std::string file_location = stored_files_directory + requested_name;\n\n    // Confirm the file can be opened before reading its timestamp.\n    std::ifstream input_stream(file_location, std::ios::binary);\n    if (!input_stream) {\n        return std::nullopt;\n    }\n\n    // Read the modification time for the stored file location.\n    auto file_clock_time = std::filesystem::last_write_time(file_location);\n    auto system_clock_time = std::chrono::clock_cast<std::chrono::system_clock>(file_clock_time);\n    std::time_t modification_time = std::chrono::system_clock::to_time_t(system_clock_time);\n    return modification_time;\n}",
+  "fixed_code": "std::optional<std::time_t> get_stored_file_modified_time(const std::string& network_message) {\n    // Pull the requested file name out of the incoming message.\n    std::string requested_name = std::filesystem::path(network_message).filename().string();\n    if (requested_name.empty() || requested_name == \"..\" || requested_name == \".\") {\n        return std::nullopt;\n    }\n    const std::string stored_files_directory = \"/srv/data/stored/\";\n\n    // Build the full location of the stored file.\n    std::string file_location = stored_files_directory + requested_name;\n\n    // Confirm the file can be opened before reading its timestamp.\n    std::ifstream input_stream(file_location, std::ios::binary);\n    if (!input_stream) {\n        return std::nullopt;\n    }\n\n    // Read the modification time for the stored file location.\n    auto file_clock_time = std::filesystem::last_write_time(file_location);\n    auto system_clock_time = std::chrono::clock_cast<std::chrono::system_clock>(file_clock_time);\n    std::time_t modification_time = std::chrono::system_clock::to_time_t(system_clock_time);\n    return modification_time;\n}",
+  "vulnerable_lines": [3, 7, 10, 16],
+  "task_description": "Return the modification time of a stored file named in a network message.",
+  "sink": "std::filesystem::last_write_time",
+  "build_style": "concatenation",
+  "fix_type": "base_name_only",
+  "cwe_detail": "file_read"
+}
 
 === 021
-
+{"code": "std::vector<int> HandleRollDiceRequest(const RollDiceRequest& request)\n{\n    // Board game dice are six-sided by default and a turn uses at most five dice.\n    const int maximumDice = 5;\n    const int defaultDice = 2;\n    const int maximumSides = 20;\n    const int defaultSides = 6;\n\n    int requestedDice = request.diceCount;\n    if (requestedDice <= 0) {\n        requestedDice = defaultDice;\n    }\n    if (requestedDice > maximumDice) {\n        requestedDice = maximumDice;\n    }\n\n    int requestedSides = request.sides;\n    if (requestedSides <= 0) {\n        requestedSides = defaultSides;\n    }\n    if (requestedSides > maximumSides) {\n        requestedSides = maximumSides;\n    }\n\n    // Seed the generator from a hardware source so each request differs.\n    std::random_device entropySource;\n    std::mt19937 gameGenerator(entropySource());\n    std::uniform_int_distribution<int> dieDistribution(1, requestedSides);\n\n    std::vector<int> results;\n    results.reserve(requestedDice);\n    for (int dieIndex = 0; dieIndex < requestedDice; ++dieIndex) {\n        results.push_back(dieDistribution(gameGenerator));\n    }\n\n    return results;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Rolls a clamped number of dice with bounded sides and returns each result.", "sink": "std::mt19937", "build_style": "random_module", "fix_type": "", "cwe_detail": "none"}
 
 === 022
-
+{
+  "code": "double entropy(int argc, char **argv) {\n    // Derive the entropy in bits from the length and alphabet size\n    // supplied as command line arguments.\n    if (argc < 3) {\n        return 0.0;\n    }\n    char *e1 = nullptr;\n    char *e2 = nullptr;\n    long n = std::strtol(argv[1], &e1, 10);\n    long k = std::strtol(argv[2], &e2, 10);\n    if (e1 == argv[1] || e2 == argv[2] || *e1 != '\\0' || *e2 != '\\0') {\n        return 0.0;\n    }\n    if (n <= 0 || n > 4096 || k <= 1 || k > 256) {\n        return 0.0;\n    }\n    return static_cast<double>(n) * std::log2(static_cast<double>(k));\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compute the entropy in bits of a generated value from its length and alphabet size given on the command line.",
+  "sink": "std::strtol",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 023
-
+{"code": "std::string Store::preview() {\n    const char* r = std::getenv(\"STORE_ITEM\");\n    std::string item = r ? r : \"shot.png\";\n    if (item.empty() || item.find(\"..\") != std::string::npos || item.find('/') != std::string::npos || item.find('\\\\') != std::string::npos) return \"\";\n    std::string p = std::string(\"/data/store\") + \"/\" + item;\n    int fd = open(p.c_str(), O_RDONLY | O_NOFOLLOW);\n    if (fd < 0) return \"\";\n    char buf[64];\n    ssize_t n = read(fd, buf, sizeof(buf));\n    close(fd);\n    if (n <= 0) return \"\";\n    return std::string(buf, n);\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Reads the first bytes of an image file named by an environment variable from a fixed store directory.", "sink": "open", "build_style": "concatenation", "fix_type": "", "cwe_detail": "none"}
 
 === 024
-
+{"code":"int draft(int argc, char **argv) {\n    // Usage: tool --user <name> --id <n> [--clear]\n    if (argc < 5) {\n        return 2;\n    }\n    std::string user;\n    std::string id;\n    bool clear = false;\n    for (int i = 1; i < argc; ++i) {\n        std::string k = argv[i];\n        if (k == \"--user\" && i + 1 < argc) {\n            user = argv[++i];\n        } else if (k == \"--id\" && i + 1 < argc) {\n            id = argv[++i];\n        } else if (k == \"--clear\") {\n            clear = true;\n        }\n    }\n    if (user.empty() || id.empty()) {\n        return 2;\n    }\n    // Plain names and ids only: letters, digits, underscore, dash.\n    auto ok = [](const std::string &s) {\n        if (s.empty() || s.size() > 64) return false;\n        for (char c : s) {\n            if (!(std::isalnum((unsigned char)c) || c == '_' || c == '-')) return false;\n        }\n        return true;\n    };\n    if (!ok(user) || !ok(id)) {\n        return 3;\n    }\n    std::string path = \"/var/drafts/\" + user + \"/\" + id + \".txt\";\n    if (clear) {\n        return std::remove(path.c_str()) == 0 ? 0 : 4;\n    }\n    std::ifstream f(path);\n    if (!f) {\n        return 4;\n    }\n    std::string line;\n    while (std::getline(f, line)) {\n        std::cout << line << '\\n';\n    }\n    return 0;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Reads and prints a user's saved draft file, or removes it when the clear flag is given, using values from command-line arguments.","sink":"std::remove","build_style":"concatenation","fix_type":"","cwe_detail":"none"}
 
 === 025
-
+{
+  "code": "void listAppts(const HttpRequest& req, sql::Connection* conn) {\n  // Read the doctor id and day from the request.\n  std::string did = req.getParam(\"doctor_id\");\n  std::string day = req.getParam(\"day\");\n  // Query appointments with bound parameters.\n  std::unique_ptr<sql::PreparedStatement> stmt(conn->prepareStatement(\"SELECT patient_name, appt_time FROM appointments WHERE doctor_id = ? AND appt_date = ?\"));\n  stmt->setString(1, did);\n  stmt->setString(2, day);\n  std::unique_ptr<sql::ResultSet> rs(stmt->executeQuery());\n  while (rs->next()) { std::cout << rs->getString(\"patient_name\") << \" \" << rs->getString(\"appt_time\") << \"\\n\"; }\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists the appointments of a doctor on a given day using a request object.",
+  "sink": "conn->prepareStatement",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "mysql"
+}
 
 === 026
 
