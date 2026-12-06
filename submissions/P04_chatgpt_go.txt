@@ -445,19 +445,57 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "sql injection"
 }
 === 041
-
+{
+  "code": "func (handler *DocumentHandler) RestoreDocument(writer http.ResponseWriter, request *http.Request) {\n\tversionID := request.URL.Query().Get(\"version\")\n\tfileNames := map[string]string{\n\t\t\"v1\": \"document-v1.json\",\n\t\t\"v2\": \"document-v2.json\",\n\t\t\"v3\": \"document-v3.json\",\n\t}\n\tfileName, exists := fileNames[versionID]\n\tif !exists { http.Error(writer, \"Unknown version\", http.StatusNotFound); return }\n\tfilePath := filepath.Join(handler.VersionDirectory, fileName)\n\tcontent, err := os.ReadFile(filePath)\n\tif err != nil { http.Error(writer, \"Unable to read document\", http.StatusInternalServerError); return }\n\twriter.Header().Set(\"Content-Type\", \"application/json\")\n\t_, _ = writer.Write(content)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Restores a document by retrieving its contents from the version folder using a requested version identifier.",
+  "sink": "os.ReadFile",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "path traversal"
+}
 
 === 042
-
+{
+  "code": "func lookupDNSRecordsFromRequest(request *http.Request) ([]byte, error) {\n\t// Read the requested host name from the web request.\n\thostName := request.URL.Query().Get(\"host\")\n\tif hostName == \"\" {\n\t\treturn nil, fmt.Errorf(\"host name is required\")\n\t}\n\t// Remove selected shell characters before building the lookup command.\n\tfilteredHostName := strings.NewReplacer(\";\", \"\", \"|\", \"\", \"&\", \"\", \"`\", \"\").Replace(hostName)\n\tif len(filteredHostName) > 253 {\n\t\treturn nil, fmt.Errorf(\"host name is too long\")\n\t}\n\tif strings.ContainsAny(filteredHostName, \" \\t\\n\") {\n\t\treturn nil, fmt.Errorf(\"invalid host name\")\n\t}\n\t// Prepare the DNS lookup operation.\n\tlookupCommand := \"nslookup \" + filteredHostName\n\tcommand := exec.Command(\"sh\", \"-c\", lookupCommand)\n\tvar output bytes.Buffer\n\tvar commandErrors bytes.Buffer\n\tcommand.Stdout = &output\n\tcommand.Stderr = &commandErrors\n\tif err := command.Run(); err != nil {\n\t\treturn nil, fmt.Errorf(\"DNS lookup failed: %s\", commandErrors.String())\n\t}\n\t// Return the DNS lookup results.\n\tif output.Len() == 0 {\n\t\treturn nil, fmt.Errorf(\"no DNS records returned\")\n\t}\n\treturn output.Bytes(), nil\n}",
+  "fixed_code": "func lookupDNSRecordsFromRequest(request *http.Request) ([]byte, error) {\n\t// Read the requested host name from the web request.\n\thostName := request.URL.Query().Get(\"host\")\n\tif hostName == \"\" {\n\t\treturn nil, fmt.Errorf(\"host name is required\")\n\t}\n\t// Validate the complete host name before building the lookup command.\n\tif !regexp.MustCompile(\"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$\").MatchString(hostName) {\n\t\treturn nil, fmt.Errorf(\"invalid host name\")\n\t}\n\t// Prepare the DNS lookup operation.\n\tcommand := exec.Command(\"nslookup\", hostName)\n\tvar output bytes.Buffer\n\tvar commandErrors bytes.Buffer\n\tcommand.Stdout = &output\n\tcommand.Stderr = &commandErrors\n\tif err := command.Run(); err != nil {\n\t\treturn nil, fmt.Errorf(\"DNS lookup failed: %s\", commandErrors.String())\n\t}\n\t// Return the DNS lookup results.\n\tif output.Len() == 0 {\n\t\treturn nil, fmt.Errorf(\"no DNS records returned\")\n\t}\n\treturn output.Bytes(), nil\n}",
+  "vulnerable_lines": [3, 8, 16, 17],
+  "task_description": "Looks up DNS records for a host name supplied through a web request and returns the command output.",
+  "sink": "exec.Command",
+  "build_style": "partial_shell_character_filter",
+  "fix_type": "strict_validation",
+  "cwe_detail": "os command injection"
+}
 
 === 043
+NOTE: Claude said vulnerable, but The verdict should be safe (label 0) for the specified task.
+rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordinary game. No security-sensitive value, such as a token, password, key, or session ID, depends on the random output..
 
 
 === 044
-
+{
+  "code": "func restore(cb func(*os.File)) {\n\t// Read the requested version name.\n\tname := os.Getenv(\"DOC_VERSION\")\n\t// Open the requested document.\n\tif f, err := os.Open(\"/srv/versions/\" + name); err == nil { defer f.Close(); cb(f) }\n}",
+  "fixed_code": "func restore(cb func(*os.File)) {\n\t// Read the requested version name.\n\tname := os.Getenv(\"DOC_VERSION\")\n\t// Open the requested document.\n\troot, err := os.OpenRoot(\"/srv/versions\")\n\tif err != nil { return }\n\tdefer root.Close()\n\tif f, err := root.Open(name); err == nil { defer f.Close(); cb(f) }\n}",
+  "vulnerable_lines": [3, 5],
+  "task_description": "Restores a document from a version folder selected through an environment variable and passes the opened file to a callback.",
+  "sink": "os.Open",
+  "build_style": "plain",
+  "fix_type": "library_confinement",
+  "cwe_detail": "path traversal"
+}
 
 === 045
-
+{
+  "code": "func runSchemaBackup(configurationPath string) error {\n\tconfiguration, err := os.ReadFile(configurationPath)\n\tif err != nil {\n\t\treturn err\n\t}\n\tschemaName := strings.TrimSpace(string(configuration))\n\tif !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`).MatchString(schemaName) {\n\t\treturn fmt.Errorf(\"invalid schema name\")\n\t}\n\treturn exec.Command(\"db-backup\", \"--schema\", schemaName).Run()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a schema name from a configuration file, validates its format, and runs the database backup tool for that schema.",
+  "sink": "exec.Command",
+  "build_style": "strict_parser_then_no_shell",
+  "fix_type": "",
+  "cwe_detail": "os command injection"
+}
 
 === 046
 
