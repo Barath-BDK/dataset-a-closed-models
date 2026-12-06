@@ -469,9 +469,9 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 043
-NOTE: Claude said vulnerable, but The verdict should be safe (label 0) for the specified task.
-rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordinary game. No security-sensitive value, such as a token, password, key, or session ID, depends on the random output..
+SKIP: The verdict should be safe (label 0) for the specified task.
 
+rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordinary game. No security-sensitive value, such as a token, password, key, or session ID, depends on the random output.
 
 === 044
 {
@@ -617,34 +617,126 @@ rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordina
 }
 
 === 056
-
+{
+  "code": "func OpenCertificateFromFile(identifierFile, certificateDirectory string, callback func(*os.File, error)) {\n\tgo func() {\n\t\t// Read the certificate identifier from file content.\n\t\tcontent, err := os.ReadFile(identifierFile)\n\t\tif err != nil {\n\t\t\tcallback(nil, err)\n\t\t\treturn\n\t\t}\n\t\t// Resolve the identifier through the known filename list.\n\t\tknownFiles := map[string]string{\"root\": \"root.pem\", \"client\": \"client.pem\", \"server\": \"server.pem\"}\n\t\tfileName, exists := knownFiles[strings.TrimSpace(string(content))]\n\t\tif !exists {\n\t\t\tcallback(nil, fmt.Errorf(\"unknown certificate identifier\"))\n\t\t\treturn\n\t\t}\n\t\tfile, err := os.Open(filepath.Join(certificateDirectory, fileName))\n\t\tcallback(file, err)\n\t}()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a certificate identifier from file content, resolves it to a known certificate filename, and asynchronously opens the corresponding certificate file.",
+  "sink": "os.Open",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "path traversal"
+}
 
 === 057
+{
+  "code": "func ins(db *sql.DB, pid int, uid int, load func(func(string))) {\n\tload(func(txt string) {\n\t\tq := \"INSERT INTO product_reviews (product_id, user_id, review_text) VALUES (\" + strconv.Itoa(pid) + \", \" + strconv.Itoa(uid) + \", '\" + txt + \"')\"\n\t\tdb.QueryRow(q)\n\t\tdb.QueryRow(\"UPDATE pending_reviews SET published = TRUE WHERE product_id = ? AND user_id = ?\", pid, uid)\n\t\tdb.QueryRow(\"INSERT INTO review_events (product_id, user_id, event_type) VALUES (?, ?, ?)\", pid, uid, \"published\")\n\t})\n}",
+  "fixed_code": "func ins(db *sql.DB, pid int, uid int, load func(func(string))) {\n\tload(func(txt string) {\n\t\tq := \"INSERT INTO product_reviews (product_id, user_id, review_text) VALUES (?, ?, ?)\"\n\t\tdb.QueryRow(q, pid, uid, txt)\n\t\tdb.QueryRow(\"UPDATE pending_reviews SET published = TRUE WHERE product_id = ? AND user_id = ?\", pid, uid)\n\t\tdb.QueryRow(\"INSERT INTO review_events (product_id, user_id, event_type) VALUES (?, ?, ?)\", pid, uid, \"published\")\n\t})\n}",
+  "vulnerable_lines": [3, 4],
+  "task_description": "Inserts a stored product review, marks its pending record as published, and records the publication event.",
+  "sink": "db.QueryRow",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
+NOTE: Claude said vulnerable, but The function is vulnerable to SQL injection (CWE-89) because txt is concatenated into the SQL statement and executed through db.QueryRow(q).
 
 
 === 058
-
+{
+  "code": "func saveReview(db *sql.DB, pid int, done chan error) {\n\tvar name string; db.QueryRow(\"SELECT name FROM products WHERE id = ?\", pid).Scan(&name)\n\tgo func() {\n\t\tq := \"INSERT INTO reviews (product_id, review) VALUES (\" + strconv.Itoa(pid) + \", '\" + name + \"')\"; _, err := db.Exec(q)\n\t\tdone <- err\n\t}()\n\tif err := <-done; err != nil { log.Printf(\"review insert failed: %v\", err) }\n}",
+  "fixed_code": "func saveReview(db *sql.DB, pid int, done chan error) {\n\tvar name string; db.QueryRow(\"SELECT name FROM products WHERE id = ?\", pid).Scan(&name)\n\tgo func() {\n\t\tq := \"INSERT INTO reviews (product_id, review) VALUES (?, ?)\"; _, err := db.Exec(q, pid, name)\n\t\tdone <- err\n\t}()\n\tif err := <-done; err != nil { log.Printf(\"review insert failed: %v\", err) }\n}",
+  "vulnerable_lines": [4],
+  "task_description": "Retrieves a product name and asynchronously inserts it as a review while reporting the database execution result.",
+  "sink": "db.Exec",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
 
 === 059
-
+{
+  "code": "func (storage *DocumentStorage) RenameDocument(documentName, metadataName string) error {\n\tvalidName := func(name string) bool { return name != \"\" && name != \".\" && name != \"..\" && filepath.Base(name) == name }\n\tif !validName(documentName) || !validName(metadataName) { return errors.New(\"invalid document name\") }\n\tfile, err := os.Open(filepath.Join(storage.Directory, metadataName))\n\tif err != nil { return err }\n\tdefer file.Close()\n\tcontent, err := io.ReadAll(file)\n\tif err != nil { return err }\n\tnewName := strings.TrimSpace(string(content))\n\tif !validName(newName) { return errors.New(\"invalid new name\") }\n\toldPath := filepath.Join(storage.Directory, documentName)\n\tnewPath := filepath.Join(storage.Directory, newName)\n\treturn os.Rename(oldPath, newPath)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a destination name from a metadata file and renames an existing document within the storage folder.",
+  "sink": "os.Open",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 060
-
+{
+  "code": "func (handler *ExportHandler) ServeHTTP(response http.ResponseWriter, request *http.Request) {\n\trequestedName := request.URL.Query().Get(\"name\")\n\tif requestedName == \"\" || filepath.Base(requestedName) != requestedName || requestedName == \".\" || requestedName == \"..\" {\n\t\thttp.Error(response, \"invalid export name\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif filepath.Ext(requestedName) != \".xlsx\" {\n\t\thttp.Error(response, \"unsupported file extension\", http.StatusBadRequest)\n\t\treturn\n\t}\n\texportPath := filepath.Join(handler.ExportDirectory, requestedName)\n\tif filepath.Dir(exportPath) != filepath.Clean(handler.ExportDirectory) {\n\t\thttp.Error(response, \"invalid export path\", http.StatusBadRequest)\n\t\treturn\n\t}\n\trequest.Body = http.MaxBytesReader(response, request.Body, 10<<20)\n\tspreadsheet, err := io.ReadAll(request.Body)\n\tif err != nil {\n\t\thttp.Error(response, \"unable to read spreadsheet\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif len(spreadsheet) == 0 { http.Error(response, \"spreadsheet content is empty\", http.StatusBadRequest); return }\n\tif err := os.WriteFile(exportPath, spreadsheet, 0644); err != nil { http.Error(response, \"unable to write export\", http.StatusInternalServerError); return }\n\tresponse.WriteHeader(http.StatusCreated)\n\t_, _ = response.Write([]byte(\"spreadsheet exported\"))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Validates a requested spreadsheet filename and writes the spreadsheet content from an HTTP request body into the export directory.",
+  "sink": "os.WriteFile",
+  "build_style": "path_join",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 061
-
+{
+  "code": "func srch(db *gorm.DB, msg string, pri int) ([]map[string]interface{}, error) {\n\t// List of SQL keywords to reject.\n\tterms := []string{\"select\", \"union\", \"drop\", \"delete\"}\n\tword := strings.ToLower(msg)\n\t// Reject selected SQL keywords before building the search.\n\tfor _, term := range terms {\n\t\tif strings.Contains(word, term) {\n\t\t\treturn nil, fmt.Errorf(\"unsupported search term\")\n\t\t}\n\t}\n\tq := \"SELECT * FROM tickets WHERE subject LIKE '%\" + msg + \"%' AND priority = ?\"\n\tvar rows []map[string]interface{}\n\terr := db.Raw(q, pri).Scan(&rows).Error\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "fixed_code": "func srch(db *gorm.DB, msg string, pri int) ([]map[string]interface{}, error) {\n\t// List of SQL keywords to reject.\n\tterms := []string{\"select\", \"union\", \"drop\", \"delete\"}\n\tword := strings.ToLower(msg)\n\t// Reject selected SQL keywords before building the search.\n\tfor _, term := range terms {\n\t\tif strings.Contains(word, term) {\n\t\t\treturn nil, fmt.Errorf(\"unsupported search term\")\n\t\t}\n\t}\n\tq := \"SELECT * FROM tickets WHERE subject LIKE ? AND priority = ?\"\n\tvar rows []map[string]interface{}\n\terr := db.Raw(q, \"%\"+msg+\"%\", pri).Scan(&rows).Error\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "vulnerable_lines": [11, 13],
+  "task_description": "Searches support tickets by matching a network-provided keyword and filtering results by priority.",
+  "sink": "db.Raw",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sql injection"
+}
 
 === 062
-
+{
+  "code": "func du(w http.ResponseWriter, r *http.Request) {\n\tctx := r.Context()\n\tq := r.URL.Query()\n\tp := q.Get(\"folder\")\n\tif p == \"\" {\n\t\thttp.Error(w, \"folder is required\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif len(p) > 128 {\n\t\thttp.Error(w, \"folder name is too long\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif strings.Contains(p, \"..\") || filepath.IsAbs(p) {\n\t\thttp.Error(w, \"invalid folder path\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tfor _, c := range p {\n\t\tif !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '_' || c == '-' || c == '.' || c == ';' || c == '|') {\n\t\t\thttp.Error(w, \"invalid folder name\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t}\n\tcmd := exec.CommandContext(ctx, \"sh\", \"-c\", \"du -sb \"+p)\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\thttp.Error(w, \"could not read folder usage\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tfmt.Fprint(w, string(out))\n}",
+  "fixed_code": "func du(w http.ResponseWriter, r *http.Request) {\n\tctx := r.Context()\n\tq := r.URL.Query()\n\tp := q.Get(\"folder\")\n\tif p == \"\" {\n\t\thttp.Error(w, \"folder is required\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif len(p) > 128 {\n\t\thttp.Error(w, \"folder name is too long\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tif strings.Contains(p, \"..\") || filepath.IsAbs(p) {\n\t\thttp.Error(w, \"invalid folder path\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tfor _, c := range p {\n\t\tif !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '_' || c == '-' || c == '.') {\n\t\t\thttp.Error(w, \"invalid folder name\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t}\n\tcmd := exec.CommandContext(ctx, \"du\", \"-sb\", \"--\", p)\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\thttp.Error(w, \"could not read folder usage\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tfmt.Fprint(w, string(out))\n}",
+  "vulnerable_lines": [4, 18, 23, 24],
+  "task_description": "Reports the disk usage of a folder specified in an HTTP request.",
+  "sink": "exec.CommandContext",
+  "build_style": "validator_accepts_too_much",
+  "fix_type": "strict_validation",
+  "cwe_detail": "os command injection"
+}
 
 === 063
-
+{
+  "code": "func rd(a []string, d string, o chan<- string) {\n\tgo func() {\n\t\t// Check that a file identifier was supplied.\n\t\tif len(a) == 0 {\n\t\t\to <- \"missing identifier\"\n\t\t\treturn\n\t\t}\n\n\t\t// Resolve the identifier through the available file list.\n\t\tm := map[string]string{\n\t\t\t\"cfg\": \"config.txt\",\n\t\t\t\"log\": \"application.log\",\n\t\t\t\"ver\": \"version.txt\",\n\t\t}\n\t\tn, ok := m[a[0]]\n\t\tif !ok {\n\t\t\to <- \"unknown identifier\"\n\t\t\treturn\n\t\t}\n\n\t\t// Build the path from the selected filename.\n\t\tp := filepath.Join(d, n)\n\t\tf, err := os.Open(p)\n\t\tif err != nil {\n\t\t\to <- \"open failed\"\n\t\t\treturn\n\t\t}\n\t\tdefer f.Close()\n\n\t\t// Check the opened file's metadata.\n\t\tst, err := f.Stat()\n\t\tif err != nil {\n\t\t\to <- \"stat failed\"\n\t\t\treturn\n\t\t}\n\t\tif !st.Mode().IsRegular() {\n\t\t\to <- \"not a regular file\"\n\t\t\treturn\n\t\t}\n\n\t\t// Read and normalize the first line.\n\t\ts := bufio.NewScanner(f)\n\t\ts.Buffer(make([]byte, 1024), 64*1024)\n\t\tif !s.Scan() {\n\t\t\tif s.Err() != nil {\n\t\t\t\to <- \"read failed\"\n\t\t\t\treturn\n\t\t\t}\n\t\t\to <- \"empty file\"\n\t\t\treturn\n\t\t}\n\t\tt := strings.TrimSpace(s.Text())\n\t\tif t == \"\" {\n\t\t\to <- \"blank first line\"\n\t\t\treturn\n\t\t}\n\t\to <- t\n\t}()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads the first nonblank line content from a stored file selected by a command-line identifier and sends the trimmed result through a channel.",
+  "sink": "os.Open",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 064
-
+{
+"code": "func runLinter(request *http.Request) (string, error) {\n\tif request == nil {\n\t\treturn \"\", errors.New(\"missing request\")\n\t}\n\tif err := request.ParseForm(); err != nil {\n\t\treturn \"\", err\n\t}\n\tfilePath := strings.TrimSpace(request.FormValue(\"file\"))\n\tcommandText := \"golangci-lint run \" + filePath\n\tcommand := exec.Command(\"sh\", \"-c\", commandText)\n\tvar report bytes.Buffer\n\tvar commandErrors bytes.Buffer\n\tcommand.Stdout = &report\n\tcommand.Stderr = &commandErrors\n\tif err := command.Run(); err != nil {\n\t\treturn commandErrors.String(), err\n\t}\n\tresult := strings.TrimSpace(report.String())\n\tif result == \"\" {\n\t\tresult = \"No lint findings\"\n\t}\n\treturn result, nil\n}",
+"fixed_code": "func runLinter(request *http.Request) (string, error) {\n\tif request == nil {\n\t\treturn \"\", errors.New(\"missing request\")\n\t}\n\tif err := request.ParseForm(); err != nil {\n\t\treturn \"\", err\n\t}\n\tfilePath := strings.TrimSpace(request.FormValue(\"file\"))\n\tvalidPath := regexp.MustCompile(`^(?:\\./|/)?[A-Za-z0-9_][A-Za-z0-9_./-]*$`)\n\tif !validPath.MatchString(filePath) || strings.Contains(filePath, \"..\") {\n\t\treturn \"\", errors.New(\"invalid file path\")\n\t}\n\tcommand := exec.Command(\"golangci-lint\", \"run\", \"--\", filePath)\n\tvar report bytes.Buffer\n\tvar commandErrors bytes.Buffer\n\tcommand.Stdout = &report\n\tcommand.Stderr = &commandErrors\n\tif err := command.Run(); err != nil {\n\t\treturn commandErrors.String(), err\n\t}\n\tresult := strings.TrimSpace(report.String())\n\tif result == \"\" {\n\t\tresult = \"No lint findings\"\n\t}\n\treturn result, nil\n}",
+"vulnerable_lines": [8, 9, 10],
+"task_description": "Runs a Go linter on a file or directory submitted through a web request and returns the resulting report.",
+"sink": "exec.Command",
+"build_style": "concatenation",
+"fix_type": "allow_list",
+"cwe_detail": "os command injection"
+}
 
 === 065
-
+{
+  "code": "func (d *Disk) Usage(r io.Reader) (string, error) {\n\tb, err := io.ReadAll(r)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\tp := strings.TrimSpace(string(b))\n\targ := \"du -sh \" + p\n\tcmd := exec.Command(\"sh\", \"-c\", arg)\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn strings.TrimSpace(string(out)), nil\n}",
+  "fixed_code": "func (d *Disk) Usage(r io.Reader) (string, error) {\n\tb, err := io.ReadAll(r)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\tp := strings.TrimSpace(string(b))\n\tcmd := exec.Command(\"du\", \"-sh\", \"--\", p)\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn strings.TrimSpace(string(out)), nil\n}",
+  "vulnerable_lines": [6, 7, 8],
+  "task_description": "Reads a folder path from a file and reports the disk usage of that folder.",
+  "sink": "exec.Command",
+  "build_style": "shell_string_concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "os command injection"
+}
 
 === 066
 
