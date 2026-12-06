@@ -823,13 +823,41 @@ NOTE: Claude said vulnerable, but The function is vulnerable to SQL injection (C
 }
 
 === 073
-
+{
+  "code": "func info(p string) ([]byte, error) {\n\tcmd := \"stat -c '%U %A' \" + p\n\tout, err := exec.Command(\"sh\", \"-c\", cmd).Output()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn out, nil\n}",
+  "fixed_code": "func info(p string) ([]byte, error) {\n\tout, err := exec.Command(\"stat\", \"-c\", \"%U %A\", \"--\", p).Output()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn out, nil\n}",
+  "vulnerable_lines": [2, 3],
+  "task_description": "Show the owner and permissions of a file specified by the caller.",
+  "sink": "exec.Command",
+  "build_style": "command_concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 074
-
+{
+  "code": "func fetch(db *sql.DB, id int) func() error {\n\treturn func() error {\n\t\t// Read the stored article ordering preference.\n\t\tvar column string\n\t\tdb.QueryRow(\"SELECT sort_column FROM preferences WHERE id = ?\", id).Scan(&column)\n\t\t// Build the paged article query.\n\t\tquery := \"SELECT id, title FROM articles ORDER BY \" + column + \" LIMIT 20\"\n\t\treturn func() error { _, err := db.Query(query); return err }()\n\t}\n}",
+  "fixed_code": "func fetch(db *sql.DB, id int) func() error {\n\treturn func() error {\n\t\t// Read the stored article ordering preference.\n\t\tvar column string\n\t\tdb.QueryRow(\"SELECT sort_column FROM preferences WHERE id = ?\", id).Scan(&column)\n\t\t// Build the paged article query.\n\t\tallowed := map[string]string{\"title\": \"title\", \"created_at\": \"created_at\", \"id\": \"id\"}\n\t\tcolumn, ok := allowed[column]\n\t\tif !ok { column = \"id\" }\n\t\tquery := \"SELECT id, title FROM articles ORDER BY \" + column + \" LIMIT 20\"\n\t\treturn func() error { _, err := db.Query(query); return err }()\n\t}\n}",
+  "vulnerable_lines": [5, 7, 8],
+  "task_description": "Retrieve a page of articles sorted by a column preference stored in the database.",
+  "sink": "db.Query",
+  "build_style": "concatenation",
+  "fix_type": "allowlist_mapping",
+  "cwe_detail": "database/sql"
+}
 
 === 075
 
+{
+"code": "func generateUploadID() <-chan string {\n\tresult := make(chan string, 1)\n\tgo func() {\n\t\tdefer close(result)\n\t\t// Allocate bytes for the upload identifier.\n\t\t randomBytes := make([]byte, 16)\n\t\t// Read entropy from the operating system.\n\t\tif _, err := rand.Read(randomBytes); err != nil {\n\t\t\tresult <- \"\"\n\t\t\treturn\n\t\t}\n\t\t// Convert the random bytes into hexadecimal text.\n\t\tuploadID := fmt.Sprintf(\"%x\", randomBytes)\n\t\tresult <- uploadID\n\t}()\n\treturn result\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Generates a random identifier for a private upload in a goroutine and reports an empty result if random byte generation fails.",
+"sink": "rand.Read",
+"build_style": "plain",
+"fix_type": "",
+"cwe_detail": "none"
+}
 
 === 076
 
