@@ -577,16 +577,43 @@ If a row could not be made, write SKIP and the reason under its line.
 {"code": "void Arch::unpack(QNetworkReply *r)\n{\n    QByteArray d = r->readAll();\n    QString n = QString::fromUtf8(d).trimmed();\n    QString w = QDir::currentPath() + \"/work\";\n    QString c = \"tar -xf \" + w + \"/\" + n + \" -C \" + w;\n    QProcess p;\n    p.start(c);\n    p.waitForFinished();\n}", "fixed_code": "void Arch::unpack(QNetworkReply *r)\n{\n    QByteArray d = r->readAll();\n    QString n = QString::fromUtf8(d).trimmed();\n    QString w = QDir::currentPath() + \"/work\";\n    QProcess p;\n    p.start(\"tar\", QStringList() << \"-xf\" << w + \"/\" + n << \"-C\" << w);\n    p.waitForFinished();\n}", "vulnerable_lines": [6, 8], "task_description": "Unpacks an uploaded tar archive into the work folder using the archive name from a network message.", "sink": "QProcess::start", "build_style": "concatenation", "fix_type": "argv_no_shell", "cwe_detail": "QProcess"}
 
 === 096
-
+{
+  "code": "std::string read_last_log_lines(const std::string& log_path) {\n    // Build a shell command that asks tail for the final lines of the file.\n    std::string command = \"tail -n 20 \" + log_path;\n    FILE* pipe_handle = popen(command.c_str(), \"r\");\n    if (!pipe_handle) return \"\";\n    std::string output;\n    char buffer[4096];\n    while (fgets(buffer, sizeof(buffer), pipe_handle)) output += buffer;\n    pclose(pipe_handle);\n    return output;\n}\n",
+  "fixed_code": "std::string read_last_log_lines(const std::string& log_path) {\n    // Build a shell command that asks tail for the final lines of the file.\n    if (log_path.empty() || log_path.find_first_not_of(\"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/\") != std::string::npos) return \"\";\n    std::string command = \"tail -n 20 \" + log_path;\n    FILE* pipe_handle = popen(command.c_str(), \"r\");\n    if (!pipe_handle) return \"\";\n    std::string output;\n    char buffer[4096];\n    while (fgets(buffer, sizeof(buffer), pipe_handle)) output += buffer;\n    pclose(pipe_handle);\n    return output;\n}\n",
+  "vulnerable_lines": [3, 4],
+  "task_description": "Reads the last lines of a log file by running the tail command through a pipe.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "strict_validation",
+  "cwe_detail": "popen"
+}
 
 === 097
-
+{
+  "code": "#include <cstdio>\n#include <string>\n#include <sys/stat.h>\n#include <map>\n\nlong long GetStoredFileSize(const std::string& messagePayload) {\n    // The message payload holds the stored file name requested by the peer.\n    // We extract the name between the first and second colon.\n    size_t firstColon = messagePayload.find(':');\n    size_t secondColon = messagePayload.find(':', firstColon + 1);\n    if (firstColon == std::string::npos || secondColon == std::string::npos) {\n        return -1;\n    }\n\n    std::string requestedName = messagePayload.substr(firstColon + 1, secondColon - firstColon - 1);\n    if (requestedName.empty()) {\n        return -1;\n    }\n\n    // Build the folder-qualified path used for the size lookup.\n    std::string relativePart = requestedName;\n    std::string filePath = \"/var/lib/filestore/\" + relativePart;\n\n    // Open the file and ask the filesystem for its size.\n    FILE* fileHandle = fopen(filePath.c_str(), \"rb\");\n    if (fileHandle == nullptr) {\n        return -1;\n    }\n\n    struct stat fileInfo;\n    if (fstat(fileno(fileHandle), &fileInfo) != 0) {\n        fclose(fileHandle);\n        return -1;\n    }\n\n    fclose(fileHandle);\n    return static_cast<long long>(fileInfo.st_size);\n}",
+  "fixed_code": "#include <cstdio>\n#include <string>\n#include <sys/stat.h>\n#include <map>\n\nlong long GetStoredFileSize(const std::string& messagePayload) {\n    // The message payload holds the stored file name requested by the peer.\n    // We extract the name between the first and second colon.\n    size_t firstColon = messagePayload.find(':');\n    size_t secondColon = messagePayload.find(':', firstColon + 1);\n    if (firstColon == std::string::npos || secondColon == std::string::npos) {\n        return -1;\n    }\n\n    std::string requestedName = messagePayload.substr(firstColon + 1, secondColon - firstColon - 1);\n    if (requestedName.empty()) {\n        return -1;\n    }\n\n    // Map the requested name to a known stored file path.\n    std::map<std::string, std::string> storedFiles = {\n        {\"report.txt\", \"/var/lib/filestore/report.txt\"},\n        {\"summary.dat\", \"/var/lib/filestore/summary.dat\"},\n        {\"log.txt\", \"/var/lib/filestore/log.txt\"}\n    };\n    auto entry = storedFiles.find(requestedName);\n    if (entry == storedFiles.end()) {\n        return -1;\n    }\n    std::string filePath = entry->second;\n\n    // Open the file and ask the filesystem for its size.\n    FILE* fileHandle = fopen(filePath.c_str(), \"rb\");\n    if (fileHandle == nullptr) {\n        return -1;\n    }\n\n    struct stat fileInfo;\n    if (fstat(fileno(fileHandle), &fileInfo) != 0) {\n        fclose(fileHandle);\n        return -1;\n    }\n\n    fclose(fileHandle);\n    return static_cast<long long>(fileInfo.st_size);\n}",
+  "vulnerable_lines": [10, 11, 13, 16, 17, 20],
+  "task_description": "Report the size of a stored file named in a network message.",
+  "sink": "fopen",
+  "build_style": "concatenation",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "fopen"
+}
 
 === 098
-
+{"code": "bool archiveProcessedFile(const std::string& messageId, const std::string& archiveFolder) {\n    static const std::map<std::string, std::string> knownFiles = {{\"report\", \"report.dat\"}, {\"invoice\", \"invoice.dat\"}, {\"summary\", \"summary.dat\"}};\n    auto entry = knownFiles.find(messageId);\n    if (entry == knownFiles.end()) {\n        return false;\n    }\n    std::ifstream sourceFile(entry->second, std::ios::binary);\n    std::string destinationPath = archiveFolder + \"/\" + entry->second;\n    std::ofstream destinationFile(destinationPath, std::ios::binary);\n    destinationFile << sourceFile.rdbuf();\n    sourceFile.close();\n    destinationFile.close();\n    return std::remove(entry->second.c_str()) == 0;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Moves a processed file identified by a network message into an archive folder.", "sink": "std::ofstream", "build_style": "concatenation", "fix_type": "", "cwe_detail": "none"}
 
 === 099
-
+{"code": "std::vector<int> WorkerScheduler::ComputePollingIntervals(int workerCount, int baseIntervalMs, int jitterMs)\n{\n    // Assign each worker a polling interval around the base value with a\n    // small random spread so they do not all poll in lockstep.\n    std::vector<int> intervals;\n    intervals.reserve(workerCount);\n\n    std::random_device seedSource;\n    std::mt19937 generator(seedSource());\n    std::uniform_int_distribution<int> spread(-jitterMs, jitterMs);\n\n    for (int workerIndex = 0; workerIndex < workerCount; ++workerIndex) {\n        int offset = spread(generator);\n        int interval = baseIntervalMs + offset;\n        if (interval < 1) {\n            interval = 1;\n        }\n        intervals.push_back(interval);\n    }\n\n    return intervals;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Assigns each worker a polling interval near a base value with a small random spread so their polling is staggered.", "sink": "spread(generator)", "build_style": "random_module", "fix_type": "", "cwe_detail": "none"}
 
 === 100
-
+{
+  "code": "std::vector<std::string> selectSurveySample(const Request& request, const std::vector<std::string>& allUsers, int sampleSize) {\n    std::vector<std::string> sample;\n    if (sampleSize <= 0 || allUsers.empty()) {\n        return sample;\n    }\n    int count = std::min(sampleSize, static_cast<int>(allUsers.size()));\n    std::vector<int> indices(allUsers.size());\n    std::iota(indices.begin(), indices.end(), 0);\n    std::srand(static_cast<unsigned int>(std::time(nullptr)));\n    for (int i = 0; i < count; ++i) {\n        int j = i + std::rand() % (indices.size() - i);\n        std::swap(indices[i], indices[j]);\n        sample.push_back(allUsers[indices[i]]);\n    }\n    return sample;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects a random sample of users from a list for a satisfaction survey, based on a requested sample size.",
+  "sink": "std::rand",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_sampling"
+}
