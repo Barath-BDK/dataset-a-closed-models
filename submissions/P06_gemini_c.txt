@@ -222,16 +222,7 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 032
-{
-  "code": "int remove_language_pack(int argc, char **argv)\n{\n    char pack_path[512];\n    snprintf(pack_path, sizeof(pack_path), \"./lang/%s\", argv[1]);\n    return unlink(pack_path);\n}",
-  "fixed_code": "int remove_language_pack(int argc, char **argv)\n{\n    char pack_path[512];\n    char *base = strrchr(argv[1], '/');\n    snprintf(pack_path, sizeof(pack_path), \"./lang/%s\", base ? base + 1 : argv[1]);\n    return unlink(pack_path);\n}",
-  "vulnerable_lines": [4, 5],
-  "task_description": "Removes a game language pack file located in the lang directory, using a name taken from a command-line argument.",
-  "sink": "unlink",
-  "build_style": "snprintf",
-  "fix_type": "base_name_only",
-  "cwe_detail": "unlink"
-}
+{"code": "int remove_language_pack(int argc, char **argv) {\n    if (argc < 2) return 1;\n    return unlink(argv[1]);\n}", "fixed_code": "int remove_language_pack(int argc, char **argv) {\n    if (argc < 2) return 1;\n    char *name = basename(argv[1]);\n    return unlink(name);\n}", "vulnerable_lines": [3], "task_description": "Removes the language pack file named by the command-line argument.", "sink": "unlink", "build_style": "none", "fix_type": "base_name_only", "cwe_detail": "unlink"}
 
 === 033
 
