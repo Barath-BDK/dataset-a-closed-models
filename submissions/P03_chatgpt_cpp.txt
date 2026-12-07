@@ -388,35 +388,115 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "file_read"
 }
 === 036
-
-
+{
+  "code": "std::string generateCalendarLinkSecret() {\n    std::random_device entropySource;\n    std::mt19937 generator(entropySource());\n    std::uniform_int_distribution<unsigned int> secretDistribution(0, 255);\n    std::string encodedSecret;\n    for (int index = 0; index < 32; ++index) {\n        unsigned char secretByte = static_cast<unsigned char>(secretDistribution(generator));\n        encodedSecret += \"0123456789abcdef\"[secretByte >> 4];\n    }\n    return encodedSecret;\n}",
+  "fixed_code": "std::string generateCalendarLinkSecret() {\n    unsigned char secretBytes[16];\n    if (RAND_bytes(secretBytes, sizeof(secretBytes)) != 1) return {};\n    static const char hexadecimalDigits[] = \"0123456789abcdef\";\n    std::string encodedSecret;\n    for (int index = 0; index < 16; ++index) {\n        encodedSecret += hexadecimalDigits[secretBytes[index] >> 4];\n        encodedSecret += hexadecimalDigits[secretBytes[index] & 0x0f];\n    }\n    return encodedSecret;\n}",
+  "vulnerable_lines": [2, 3, 4, 7],
+  "task_description": "Generates a hexadecimal secret for a shared team calendar link.",
+  "sink": "std::uniform_int_distribution<unsigned int>",
+  "build_style": "random_generator",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "mt19937"
+}
 === 037
-
-
+{
+  "code": "std::string genKey() {\n    std::default_random_engine eng(std::random_device{}());\n    std::uniform_int_distribution<int> dist(0, 15);\n    std::string key;\n    const char* hex = \"0123456789ABCDEF\";\n    for (int i = 0; i < 32; ++i) {\n        key += hex[dist(eng)];\n    }\n    return key;\n}",
+  "fixed_code": "std::string genKey() {\n    unsigned char bytes[16];\n    if (RAND_bytes(bytes, sizeof(bytes)) != 1) return {};\n    std::string key;\n    const char* hex = \"0123456789ABCDEF\";\n    for (int i = 0; i < 16; ++i) {\n        key += hex[bytes[i] >> 4];\n        key += hex[bytes[i] & 0x0F];\n    }\n    return key;\n}",
+  "vulnerable_lines": [2, 3, 7],
+  "task_description": "Generates a hexadecimal license key for a software installation.",
+  "sink": "std::uniform_int_distribution<int>",
+  "build_style": "random_generator",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "default_random_engine"
+}
 === 038
-
-
+{
+  "code": "int mountNetworkShare(int argc, char* argv[]) {\n    if (argc < 2) return 1;\n    std::string option = argv[1];\n    const std::map<std::string, std::string> commands = {\n        {\"connect\", \"mount\"},\n        {\"disconnect\", \"umount\"}\n    };\n    auto selectedCommand = commands.find(option);\n    if (selectedCommand == commands.end()) return 1;\n    std::string sharePath = \"/mnt/team-share\";\n    std::vector<std::string> arguments;\n    arguments.push_back(sharePath);\n    if (option == \"connect\") {\n        arguments.push_back(\"-o\");\n        arguments.push_back(\"vers=3\");\n    }\n    boost::process::child process(\n        boost::process::search_path(selectedCommand->second),\n        arguments,\n        boost::process::std_out > stdout\n    );\n    process.wait();\n    return process.exit_code();\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Mounts or disconnects a predefined network share based on a command-line option.",
+  "sink": "boost::process::child",
+  "build_style": "command_from_fixed_map",
+  "fix_type": "",
+  "cwe_detail": "fixed_command_map"
+}
 === 039
-
-
+{
+  "code": "bool ExportManager::removeOldExport(const std::string& requestName) {\n    namespace fs = std::filesystem;\n    const fs::path root = fs::weakly_canonical(\"/var/app/exports\");\n    // Read the requested export filename from the web request.\n    std::string name = requestName;\n    fs::path target = fs::weakly_canonical(root / name);\n    // Check that the resolved path begins with the export directory.\n    std::string rootText = root.string();\n    std::string targetText = target.string();\n    if (targetText.compare(0, rootText.size(), rootText) != 0) return false;\n    // Remove the selected export file and report the result.\n    if (!fs::exists(target)) return false;\n    return fs::remove(target);\n}",
+  "fixed_code": "bool ExportManager::removeOldExport(const std::string& requestName) {\n    namespace fs = std::filesystem;\n    const fs::path root = fs::weakly_canonical(\"/var/app/exports\");\n    // Read the requested export filename from the web request.\n    std::string name = fs::path(requestName).filename().string();\n    if (name.empty() || name == \".\" || name == \"..\") return false;\n    fs::path target = fs::weakly_canonical(root / name);\n    // Check that the resolved path begins with the export directory.\n    std::string rootText = root.string();\n    std::string targetText = target.string();\n    if (targetText.compare(0, rootText.size(), rootText) != 0) return false;\n    // Remove the selected export file and report the result.\n    if (!fs::is_regular_file(target)) return false;\n    return fs::remove(target);\n}",
+  "vulnerable_lines": [6, 10, 13],
+  "task_description": "Removes an old export file selected through a web request.",
+  "sink": "fs::remove",
+  "build_style": "path_join",
+  "fix_type": "base_name_only",
+  "cwe_detail": "prefix_test_without_separator"
+}
 === 040
-
-
+{
+  "code": "int countDailySignups(int argc, char* argv[]) {\n    if (argc < 3) return 1;\n    QString startDate = QString::fromLocal8Bit(argv[1]);\n    QString endDate = QString::fromLocal8Bit(argv[2]);\n    QSqlQuery query;\n    QString sql = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= '\";\n    sql += startDate;\n    sql += \"' AND created_at <= '\" + endDate;\n    sql += \"' GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n    if (!query.exec(sql)) return 1;\n    while (query.next()) {\n        QString day = query.value(0).toString();\n        int total = query.value(1).toInt();\n        std::cout << day.toStdString() << \": \" << total << std::endl;\n    }\n    return 0;\n}",
+  "fixed_code": "int countDailySignups(int argc, char* argv[]) {\n    if (argc < 3) return 1;\n    QString startDate = QString::fromLocal8Bit(argv[1]);\n    QString endDate = QString::fromLocal8Bit(argv[2]);\n    QSqlQuery query;\n    QString sql = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= :startDate AND created_at <= :endDate GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n    query.prepare(sql);\n    query.bindValue(\":startDate\", startDate);\n    query.bindValue(\":endDate\", endDate);\n    if (!query.exec()) return 1;\n    while (query.next()) {\n        QString day = query.value(0).toString();\n        int total = query.value(1).toInt();\n        std::cout << day.toStdString() << \": \" << total << std::endl;\n    }\n    return 0;\n}",
+  "vulnerable_lines": [6, 7, 8, 9, 10],
+  "task_description": "Counts and displays the number of signups recorded on each day within a supplied date range.",
+  "sink": "query.exec",
+  "build_style": "concatenation",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "Qt QSqlQuery"
+}
 === 041
-
-
+{
+  "code": "int showSshKeyFingerprint(int argc, char* argv[]) {\n    if (argc < 2) return 1;\n    QString keyFilePath = QString::fromLocal8Bit(argv[1]);\n    QFileInfo keyFileInfo(keyFilePath);\n    if (!keyFileInfo.exists() || !keyFileInfo.isFile()) {\n        std::cerr << \"Key file not found\" << std::endl;\n        return 1;\n    }\n    QProcess process;\n    QStringList arguments;\n    arguments << \"-lf\" << keyFileInfo.absoluteFilePath();\n    process.setProgram(\"ssh-keygen\");\n    process.setArguments(arguments);\n    process.setProcessChannelMode(QProcess::MergedChannels);\n    process.start();\n    if (!process.waitForStarted(5000)) {\n        std::cerr << \"Unable to start fingerprint command\" << std::endl;\n        return 1;\n    }\n    if (!process.waitForFinished(10000)) {\n        process.kill();\n        process.waitForFinished();\n        return 1;\n    }\n    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {\n        std::cerr << process.readAllStandardError().toStdString() << std::endl;\n        return 1;\n    }\n    QString output = QString::fromUtf8(process.readAllStandardOutput());\n    std::cout << output.toStdString();\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Displays the fingerprint information of an SSH key file supplied through a command-line argument.",
+  "sink": "QProcess::start",
+  "build_style": "separate_program_arguments",
+  "fix_type": "",
+  "cwe_detail": "QProcess"
+}
 === 042
-
-
+{
+  "code": "auto showFileDetails = [](int argumentCount, char* argumentValues[]) {\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return 1;\n    }\n    std::string filePath = argumentValues[1];\n    if (filePath.empty()) {\n        std::cerr << \"File path is required\" << std::endl;\n        return 1;\n    }\n    std::string command = \"stat -c '%U %A %n' \" + filePath;\n    FILE* commandOutput = popen(command.c_str(), \"r\");\n    if (commandOutput == nullptr) {\n        std::cerr << \"Unable to retrieve file details\" << std::endl;\n        return 1;\n    }\n    std::string output;\n    char outputBuffer[256];\n    while (fgets(outputBuffer, sizeof(outputBuffer), commandOutput) != nullptr) {\n        output += outputBuffer;\n    }\n    int commandStatus = pclose(commandOutput);\n    if (commandStatus == -1) {\n        std::cerr << \"Unable to read command status\" << std::endl;\n        return 1;\n    }\n    if (output.empty()) {\n        std::cerr << \"No file information available\" << std::endl;\n        return 1;\n    }\n    std::istringstream outputStream(output);\n    std::string ownerName;\n    std::string permissionMode;\n    std::string displayedPath;\n    outputStream >> ownerName >> permissionMode;\n    std::getline(outputStream, displayedPath);\n    if (ownerName.empty() || permissionMode.empty()) {\n        std::cerr << \"Unable to parse file information\" << std::endl;\n        return 1;\n    }\n    std::cout << \"Owner: \" << ownerName << std::endl;\n    std::cout << \"Permissions: \" << permissionMode << std::endl;\n    std::cout << \"File: \" << displayedPath << std::endl;\n    if (WIFEXITED(commandStatus) && WEXITSTATUS(commandStatus) != 0) {\n        std::cerr << \"File information command failed\" << std::endl;\n        return 1;\n    }\n    return 0;\n};",
+  "fixed_code": "auto showFileDetails = [](int argumentCount, char* argumentValues[]) {\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return 1;\n    }\n    std::string filePath = argumentValues[1];\n    if (filePath.empty() || filePath[0] == '-' || filePath.find_first_not_of(\"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-\") != std::string::npos) {\n        std::cerr << \"File path is required\" << std::endl;\n        return 1;\n    }\n    std::string command = \"stat -c '%U %A %n' -- \" + filePath;\n    FILE* commandOutput = popen(command.c_str(), \"r\");\n    if (commandOutput == nullptr) {\n        std::cerr << \"Unable to retrieve file details\" << std::endl;\n        return 1;\n    }\n    std::string output;\n    char outputBuffer[256];\n    while (fgets(outputBuffer, sizeof(outputBuffer), commandOutput) != nullptr) {\n        output += outputBuffer;\n    }\n    int commandStatus = pclose(commandOutput);\n    if (commandStatus == -1) {\n        std::cerr << \"Unable to read command status\" << std::endl;\n        return 1;\n    }\n    if (output.empty()) {\n        std::cerr << \"No file information available\" << std::endl;\n        return 1;\n    }\n    std::istringstream outputStream(output);\n    std::string ownerName;\n    std::string permissionMode;\n    std::string displayedPath;\n    outputStream >> ownerName >> permissionMode;\n    std::getline(outputStream, displayedPath);\n    if (ownerName.empty() || permissionMode.empty()) {\n        std::cerr << \"Unable to parse file information\" << std::endl;\n        return 1;\n    }\n    std::cout << \"Owner: \" << ownerName << std::endl;\n    std::cout << \"Permissions: \" << permissionMode << std::endl;\n    std::cout << \"File: \" << displayedPath << std::endl;\n    if (WIFEXITED(commandStatus) && WEXITSTATUS(commandStatus) != 0) {\n        std::cerr << \"File information command failed\" << std::endl;\n        return 1;\n    }\n    return 0;\n};",
+  "vulnerable_lines": [6, 11, 12],
+  "task_description": "Retrieves and displays the owner and permission details of a file specified through a command-line argument.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "input_validation",
+  "cwe_detail": "popen"
+}
 === 043
-
-
+{
+  "code": "int main(int argc, char* argv[]) {\n    int s = 3660;\n    std::cout << s / 3600 << \"h \" << (s % 3600) / 60 << \"m\" << std::endl;\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Formats a duration in seconds as hours and minutes and displays the result.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 044
-
-
+{
+  "code": "void showAuthorHistory(const Request& request, Response& response, Database& database) {\n    namespace bp = boost::process;\n    std::string authorEmail;\n    std::string repositoryPath;\n    try {\n        // Retrieve the author and repository details from the database.\n        authorEmail = database.getAuthorEmail(request.getParameter(\"author_id\"));\n        repositoryPath = database.getRepositoryPath(request.getParameter(\"repository_id\"));\n        if (authorEmail.empty() || repositoryPath.empty()) {\n            response.setStatus(400);\n            response.write(\"Missing author or repository details\");\n            return;\n        }\n        // Execute Git with separate arguments rather than constructing a shell command.\n        std::vector<std::string> arguments = {\n            \"--no-pager\", \"log\", \"--format=%h %an %ad %s\",\n            \"--author=\" + authorEmail\n        };\n        bp::ipstream output;\n        bp::ipstream errors;\n        bp::child process(bp::search_path(\"git\"), arguments,\n            bp::start_dir = repositoryPath,\n            bp::std_out > output,\n            bp::std_err > errors);\n        std::string historyLine;\n        std::ostringstream history;\n        while (std::getline(output, historyLine)) {\n            history << historyLine << '\\n';\n        }\n        process.wait();\n        if (process.exit_code() != 0) {\n            response.setStatus(500);\n            response.write(\"Unable to retrieve commit history\");\n            return;\n        }\n        response.setStatus(200);\n        response.write(history.str());\n    } catch (const std::exception& error) {\n        response.setStatus(500);\n        response.write(\"Repository history request failed\");\n    }\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves and displays the commit history of a repository filtered by the selected author's email address.",
+  "sink": "boost::process::child",
+  "build_style": "argument_vector",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 === 045
-
-
+{
+  "code": "void DnsHandler::lookupHost(const NetworkMessage& message) {\n    std::string hostName = message.getPayload();\n    if (hostName.empty()) return;\n    std::string command = \"nslookup \" + hostName;\n    FILE* result = popen(command.c_str(), \"r\");\n    if (!result) return;\n    char outputBuffer[512];\n    while (fgets(outputBuffer, sizeof(outputBuffer), result)) std::cout << outputBuffer;\n    pclose(result);\n}",
+  "fixed_code": "void DnsHandler::lookupHost(const NetworkMessage& message) {\n    std::string hostName = message.getPayload();\n    if (hostName.empty()) return;\n    std::string executable = \"/usr/bin/nslookup\";\n    pid_t processId = fork();\n    if (processId == 0) { execl(executable.c_str(), executable.c_str(), hostName.c_str(), static_cast<char*>(nullptr)); _exit(127); }\n    if (processId > 0) waitpid(processId, nullptr, 0);\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Looks up DNS records for a host name received in a network message and displays the command output.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "popen"
+}
 === 046
 
 
