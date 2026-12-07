@@ -425,34 +425,125 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 036
-
+{
+  "code": "int rm_wishlist_item(sqlite3 *db)\n{\n    const char *id = getenv(\"WISHLIST_PRODUCT_ID\"), *uid = getenv(\"WISHLIST_USER_ID\");\n    sqlite3_stmt *stmt = NULL;\n    const char *sql = \"DELETE FROM wishlist WHERE product_id = ? AND user_id = ?\";\n    int rc;\n    /* Prepare the removal for the current user's wishlist. */\n    if (!db || !id || !id[0] || !uid || !uid[0] || sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) return -1;\n    /* Bind the product and user identifiers separately. */\n    if (sqlite3_bind_text(stmt, 1, id, -1, SQLITE_TRANSIENT) != SQLITE_OK || sqlite3_bind_text(stmt, 2, uid, -1, SQLITE_TRANSIENT) != SQLITE_OK) { sqlite3_finalize(stmt); return -1; }\n    rc = sqlite3_step(stmt);\n    sqlite3_finalize(stmt);\n    return rc == SQLITE_DONE ? 0 : -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Removes a product identified by environment variables from the current user's wishlist.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 
 === 037
-
+{
+  "code": "int search(sqlite3 *db, FILE *f) {\n    char k[128], q[512];\n    if (!db || !f || !fgets(k, sizeof(k), f)) return -1;\n    k[strcspn(k, \"\\r\\n\")] = '\\0';\n    snprintf(q, sizeof(q), \"SELECT * FROM products WHERE name LIKE '%%%s%%'\", k);\n    return sqlite3_exec(db, q, NULL, NULL, NULL);\n}",
+  "fixed_code": "int search(sqlite3 *db, FILE *f) {\n    char k[128], p[132];\n    sqlite3_stmt *s = NULL;\n    int rc;\n    if (!db || !f || !fgets(k, sizeof(k), f)) return -1;\n    k[strcspn(k, \"\\r\\n\")] = '\\0';\n    snprintf(p, sizeof(p), \"%%%s%%\", k);\n    if (sqlite3_prepare_v2(db, \"SELECT * FROM products WHERE name LIKE ?\", -1, &s, NULL) != SQLITE_OK) return -1;\n    if (sqlite3_bind_text(s, 1, p, -1, SQLITE_TRANSIENT) != SQLITE_OK) { sqlite3_finalize(s); return -1; }\n    while ((rc = sqlite3_step(s)) == SQLITE_ROW) {}\n    sqlite3_finalize(s);\n    return rc == SQLITE_DONE ? 0 : -1;\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Searches product names for a keyword read from a file.",
+  "sink": "sqlite3_exec",
+  "build_style": "snprintf",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "sqlite3"
+}
 
 === 038
+{
+  "code": "int issue_token(char *out, size_t cap) {\n    unsigned char b[16];\n    const char h[] = \"0123456789abcdef\";\n    unsigned int x;\n    size_t i;\n    if (!out || cap < 33) return -1;\n    memset(out, 0, cap);\n    srand((unsigned int)(time(NULL) ^ getpid()));\n    for (i = 0; i < sizeof(b); i++) {\n        x = (unsigned int)rand();\n        b[i] = (unsigned char)(x % 256);\n    }\n    for (i = 0; i < sizeof(b); i++) {\n        out[i * 2] = h[b[i] >> 4];\n        out[i * 2 + 1] = h[b[i] & 15];\n    }\n    out[32] = '\\0';\n    memset(b, 0, sizeof(b));\n    return 0;\n}",
+  "fixed_code": "int issue_token(char *out, size_t cap) {\n    unsigned char b[16];\n    const char h[] = \"0123456789abcdef\";\n    size_t i;\n    if (!out || cap < 33) return -1;\n    memset(out, 0, cap);\n    if (getrandom(b, sizeof(b), 0) != (ssize_t)sizeof(b)) {\n        memset(b, 0, sizeof(b));\n        return -1;\n    }\n    for (i = 0; i < sizeof(b); i++) {\n        out[i * 2] = h[b[i] >> 4];\n        out[i * 2 + 1] = h[b[i] & 15];\n    }\n    out[32] = '\\0';\n    memset(b, 0, sizeof(b));\n    return 0;\n}",
+  "vulnerable_lines": [8, 10, 11],
+  "task_description": "Issues a hexadecimal device registration token.",
+  "sink": "rand",
+  "build_style": "random_module",
+  "fix_type": "bytes_encoded",
+  "cwe_detail": "registration_token"
+}
 
 
 === 039
-
+{
+  "code": "int read_first(const char *root, const char *name, int (*cb)(const char *, void *), void *ctx)\n{\n    char path[PATH_MAX], line[1024];\n    char ch;\n    size_t n = 0;\n    ssize_t r;\n    int fd;\n    if (!root || !name || !cb) return -1;\n    if (!root[0] || !name[0]) return -1;\n    /* Build the requested file location. */\n    if (snprintf(path, sizeof(path), \"%s/%s\", root, name) >= (int)sizeof(path)) return -1;\n    /* Open the stored file for reading. */\n    fd = open(path, O_RDONLY);\n    if (fd < 0) return -1;\n    /* Read characters until the first line ends. */\n    while (n < sizeof(line) - 1) {\n        r = read(fd, &ch, 1);\n        if (r < 0 && errno == EINTR) continue;\n        if (r <= 0 || ch == '\\n') break;\n        line[n++] = ch;\n    }\n    close(fd);\n    if (r < 0) return -1;\n    line[n] = '\\0';\n    return cb(line, ctx);\n}",
+  "fixed_code": "int read_first(const char *root, const char *name, int (*cb)(const char *, void *), void *ctx)\n{\n    char path[PATH_MAX], line[1024];\n    char ch;\n    size_t n = 0;\n    ssize_t r;\n    int fd;\n    const char *base;\n    if (!root || !name || !cb) return -1;\n    if (!root[0] || !name[0]) return -1;\n    base = strrchr(name, '/');\n    base = base ? base + 1 : name;\n    if (!base[0] || !strcmp(base, \".\") || !strcmp(base, \"..\")) return -1;\n    /* Build the requested file location. */\n    if (snprintf(path, sizeof(path), \"%s/%s\", root, base) >= (int)sizeof(path)) return -1;\n    /* Open the stored file for reading. */\n    fd = open(path, O_RDONLY);\n    if (fd < 0) return -1;\n    /* Read characters until the first line ends. */\n    while (n < sizeof(line) - 1) {\n        r = read(fd, &ch, 1);\n        if (r < 0 && errno == EINTR) continue;\n        if (r <= 0 || ch == '\\n') break;\n        line[n++] = ch;\n    }\n    close(fd);\n    if (r < 0) return -1;\n    line[n] = '\\0';\n    return cb(line, ctx);\n}",
+  "vulnerable_lines": [11, 13],
+  "task_description": "Reads the first line of a file requested through a web request and passes it to a callback.",
+  "sink": "open",
+  "build_style": "snprintf",
+  "fix_type": "base_name_only",
+  "cwe_detail": "file_read"
+}
 
 === 040
-
+{
+  "code": "int lookup_shipping(PGconn *connection, int argc, char **argv, int (*callback)(PGresult *, void *), void *context) {\n    const char *input;\n    char value[128], query[512];\n    PGresult *result;\n    if (!connection || argc != 2 || !argv || !argv[1] || !callback) return -1;\n    input = argv[1];\n    /* Check the supplied order identifier. */\n    if (strstr(input, \"OR\") || strstr(input, \"UNION\") || strchr(input, ';')) return -1;\n    snprintf(value, sizeof(value), \"%s\", input);\n    /* Build the shipping address query. */\n    snprintf(query, sizeof(query), \"SELECT shipping_address FROM orders WHERE order_id = %s\", value);\n    result = PQexec(connection, query);\n    if (PQresultStatus(result) != PGRES_TUPLES_OK) { PQclear(result); return -1; }\n    int status = callback(result, context);\n    PQclear(result);\n    return status;\n}",
+  "fixed_code": "int lookup_shipping(PGconn *connection, int argc, char **argv, int (*callback)(PGresult *, void *), void *context) {\n    const char *input;\n    char value[128], query[512];\n    PGresult *result;\n    if (!connection || argc != 2 || !argv || !argv[1] || !callback) return -1;\n    input = argv[1];\n    /* Check the supplied order identifier. */\n    if (!input[0] || strspn(input, \"0123456789\") != strlen(input)) return -1;\n    snprintf(value, sizeof(value), \"%s\", input);\n    /* Build the shipping address query. */\n    snprintf(query, sizeof(query), \"SELECT shipping_address FROM orders WHERE order_id = %s\", value);\n    result = PQexec(connection, query);\n    if (PQresultStatus(result) != PGRES_TUPLES_OK) { PQclear(result); return -1; }\n    int status = callback(result, context);\n    PQclear(result);\n    return status;\n}",
+  "vulnerable_lines": [6, 9, 11, 12],
+  "task_description": "Looks up the shipping address associated with an order identifier supplied as a command-line argument.",
+  "sink": "PQexec",
+  "build_style": "snprintf",
+  "fix_type": "allow_list",
+  "cwe_detail": "postgresql"
+}
 
 === 041
-
+{
+  "code": "int search_log(int argc, char **argv) {\n    char *arguments[7];\n    pid_t child;\n    int status;\n    if (argc != 2 || !argv || !argv[1] || !argv[1][0]) return -1;\n    child = fork();\n    if (child < 0) return -1;\n    if (child == 0) {\n        arguments[0] = \"grep\";\n        arguments[1] = \"-n\";\n        arguments[2] = \"-F\";\n        arguments[3] = \"-e\";\n        arguments[4] = argv[1];\n        arguments[5] = \"/var/log/syslog\";\n        arguments[6] = NULL;\n        execv(\"/usr/bin/grep\", arguments);\n        _exit(127);\n    }\n    if (waitpid(child, &status, 0) < 0) return -1;\n    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Searches the system log file for lines containing a literal term supplied as a command-line argument.",
+  "sink": "execv",
+  "build_style": "argument_list_with_user_data",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 042
-
+{
+  "code": "int make_login_link_token(int (*callback)(const char *, void *), void *context) {\n    unsigned char token_bytes[32];\n    char token_text[65];\n    const char hex_digits[] = \"0123456789abcdef\";\n    size_t index;\n    size_t output_index = 0;\n    int random_value;\n    int callback_status;\n    volatile unsigned char *byte_pointer;\n    volatile char *text_pointer;\n    if (!callback) {\n        return -1;\n    }\n    srand((unsigned int)time(NULL));\n    for (index = 0; index < sizeof(token_bytes); index++) {\n        random_value = rand();\n        token_bytes[index] = (unsigned char)(random_value & 0xff);\n    }\n    for (index = 0; index < sizeof(token_bytes); index++) {\n        unsigned char current_byte = token_bytes[index];\n        unsigned char high_nibble = (unsigned char)(current_byte >> 4);\n        unsigned char low_nibble = (unsigned char)(current_byte & 0x0f);\n        token_text[output_index] = hex_digits[high_nibble];\n        output_index++;\n        token_text[output_index] = hex_digits[low_nibble];\n        output_index++;\n    }\n    token_text[output_index] = '\\0';\n    callback_status = callback(token_text, context);\n    byte_pointer = token_bytes;\n    for (index = 0; index < sizeof(token_bytes); index++) {\n        byte_pointer[index] = 0;\n    }\n    text_pointer = token_text;\n    for (index = 0; index < sizeof(token_text); index++) {\n        text_pointer[index] = 0;\n    }\n    return callback_status;\n}",
+  "fixed_code": "int make_login_link_token(int (*callback)(const char *, void *), void *context) {\n    unsigned char token_bytes[32];\n    char token_text[65];\n    const char hex_digits[] = \"0123456789abcdef\";\n    size_t index;\n    size_t output_index = 0;\n    int callback_status;\n    volatile unsigned char *byte_pointer;\n    volatile char *text_pointer;\n    if (!callback) {\n        return -1;\n    }\n    if (getrandom(token_bytes, sizeof(token_bytes), 0) != (ssize_t)sizeof(token_bytes)) {\n        return -1;\n    }\n    for (index = 0; index < sizeof(token_bytes); index++) {\n        unsigned char current_byte = token_bytes[index];\n        unsigned char high_nibble = (unsigned char)(current_byte >> 4);\n        unsigned char low_nibble = (unsigned char)(current_byte & 0x0f);\n        token_text[output_index] = hex_digits[high_nibble];\n        output_index++;\n        token_text[output_index] = hex_digits[low_nibble];\n        output_index++;\n    }\n    token_text[output_index] = '\\0';\n    callback_status = callback(token_text, context);\n    byte_pointer = token_bytes;\n    for (index = 0; index < sizeof(token_bytes); index++) {\n        byte_pointer[index] = 0;\n    }\n    text_pointer = token_text;\n    for (index = 0; index < sizeof(token_text); index++) {\n        text_pointer[index] = 0;\n    }\n    return callback_status;\n}",
+  "vulnerable_lines": [14, 16, 17],
+  "task_description": "Generates a one-time login link token and passes its hexadecimal representation to a callback.",
+  "sink": "rand",
+  "build_style": "random_module",
+  "fix_type": "generator_api",
+  "cwe_detail": "login_link_token"
+}
 
 === 043
-
+{
+  "code": "int backup_directory(const char *source, const char *destination) {\n    char command[1024];\n    if (!source || !destination) return -1;\n    snprintf(command, sizeof(command), \"rsync -a %s/ %s/\", source, destination);\n    FILE *pipe = popen(command, \"r\");\n    if (!pipe) return -1;\n    return pclose(pipe);\n}",
+  "fixed_code": "int backup_directory(const char *source, const char *destination) {\n    char command[1024];\n    if (!source || !destination) return -1;\n    if (!source[0] || !destination[0] || strspn(source, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-\") != strlen(source) || strspn(destination, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-\") != strlen(destination)) return -1;\n    if (snprintf(command, sizeof(command), \"rsync -a -- '%s/' '%s/'\", source, destination) >= (int)sizeof(command)) return -1;\n    FILE *pipe = popen(command, \"r\");\n    if (!pipe) return -1;\n    return pclose(pipe);\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Backs up a source directory to a destination directory using a sync tool, with paths supplied by a web request.",
+  "sink": "popen",
+  "build_style": "snprintf",
+  "fix_type": "allow_list",
+  "cwe_detail": "subprocess"
+}
 
 === 044
-
+{
+  "code": "int read_saved_draft(const char *draft_name, int (*callback)(const char *, void *), void *context) {\n    char path[512], content[4096];\n    ssize_t count;\n    int fd;\n    if (!draft_name || !callback) return -1;\n    if (!draft_name[0]) return -1;\n    snprintf(path, sizeof(path), \"/var/app/drafts/%s\", draft_name);\n    fd = open(path, O_RDONLY);\n    if (fd < 0) return -1;\n    count = read(fd, content, sizeof(content) - 1);\n    close(fd);\n    if (count < 0) return -1;\n    content[count] = '\\0';\n    return callback(content, context);\n}",
+  "fixed_code": "int read_saved_draft(const char *draft_name, int (*callback)(const char *, void *), void *context) {\n    char path[512], content[4096];\n    const char *base;\n    ssize_t count;\n    int fd;\n    if (!draft_name || !callback) return -1;\n    if (!draft_name[0]) return -1;\n    base = strrchr(draft_name, '/');\n    base = base ? base + 1 : draft_name;\n    if (!base[0] || !strcmp(base, \".\") || !strcmp(base, \"..\")) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/drafts/%s\", base) >= (int)sizeof(path)) return -1;\n    fd = open(path, O_RDONLY);\n    if (fd < 0) return -1;\n    count = read(fd, content, sizeof(content) - 1);\n    close(fd);\n    if (count < 0) return -1;\n    content[count] = '\\0';\n    return callback(content, context);\n}",
+  "vulnerable_lines": [7, 8],
+  "task_description": "Reads a user's saved draft identified by a name received in a network message and passes its contents to a callback.",
+  "sink": "open",
+  "build_style": "snprintf",
+  "fix_type": "base_name_only",
+  "cwe_detail": "file_read"
+}
 
 === 045
-
+{
+  "code": "int list_appts(PGconn *db, const char *day, const char *auth_doctor_id, int (*cb)(PGresult *, void *), void *ctx) {\n    char q[256], *end;\n    long n;\n    PGresult *r;\n    int rc;\n    if (!db || !day || !auth_doctor_id || !cb || !auth_doctor_id[0]) return -1;\n    errno = 0;\n    n = strtol(auth_doctor_id, &end, 10);\n    if (errno == ERANGE || *end || n < 1 || n > INT_MAX) return -1;\n    if (strlen(day) != 10 || day[4] != '-' || day[7] != '-' || strspn(day, \"0123456789-\") != 10) return -1;\n    if (snprintf(q, sizeof(q), \"SELECT * FROM appointments WHERE doctor_id = %d AND appointment_day = '%s'\", (int)n, day) >= (int)sizeof(q)) return -1;\n    r = PQexec(db, q);\n    if (!r || PQresultStatus(r) != PGRES_TUPLES_OK) { if (r) PQclear(r); return -1; }\n    rc = cb(r, ctx);\n    PQclear(r);\n    return rc;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists appointments for the doctor identified by trusted authorization context on the date supplied in a web request.",
+  "sink": "PQexec",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "postgresql"
+}
 
 === 046
 
