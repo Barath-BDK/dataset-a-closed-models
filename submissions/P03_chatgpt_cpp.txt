@@ -828,76 +828,277 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "subprocess"
 }
 === 076
-
-
+{
+  "code": "void listSharedFiles(PGconn* db, const std::string& uid) {\n    if (!db || uid.empty()) return;\n    std::vector<std::string> files;\n    std::string sql = \"SELECT file_name FROM shared_files WHERE user_id = \" + uid;\n    PGresult* res = PQexec(db, sql.c_str());\n    if (PQresultStatus(res) == PGRES_TUPLES_OK) {\n        for (int i = 0; i < PQntuples(res); ++i) files.push_back(PQgetvalue(res, i, 0));\n    }\n    PQclear(res);\n}",
+  "fixed_code": "void listSharedFiles(PGconn* db, const std::string& uid) {\n    if (!db || uid.empty()) return;\n    std::vector<std::string> files;\n    std::string sql = \"SELECT file_name FROM shared_files WHERE user_id = \" + std::to_string(std::stoll(uid));\n    PGresult* res = PQexec(db, sql.c_str());\n    if (PQresultStatus(res) == PGRES_TUPLES_OK) {\n        for (int i = 0; i < PQntuples(res); ++i) files.push_back(PQgetvalue(res, i, 0));\n    }\n    PQclear(res);\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Lists the files shared with a user identified by a web request.",
+  "sink": "PQexec",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "PostgreSQL"
+}
 === 077
-
-
+{
+  "code": "bool NotificationStore::markAsRead(sqlite3* database, const std::string& notificationId) {\n    sqlite3_stmt* statement = nullptr;\n    const char* query = \"UPDATE notifications SET is_read = 1 WHERE id = ?1\";\n    if (sqlite3_prepare_v2(database, query, -1, &statement, nullptr) != SQLITE_OK) return false;\n    sqlite3_bind_int64(statement, 1, std::stoll(notificationId));\n    int result = sqlite3_step(statement);\n    sqlite3_finalize(statement);\n    return result == SQLITE_DONE;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Marks a notification as read using its identifier supplied through a command-line argument.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "bound_via_prepared_statement",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 === 078
-
-
+{
+  "code": "std::string formatDisplayToken() {\n    // Prepare a display label for the application interface.\n    std::string displayToken = \"session status\";\n    // Convert each character to uppercase.\n    for (char& character : displayToken) {\n        character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));\n    }\n    return displayToken;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Converts a predefined display token to uppercase for presentation in the application interface.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 079
-
-
+{
+  "code": "bool saveAvatar(const std::string& userId, const std::vector<char>& data) {\n    namespace fs = std::filesystem;\n    fs::path root = fs::weakly_canonical(\"/var/app/avatars\");\n    fs::path target = fs::weakly_canonical(root / (userId + \".png\"));\n    std::string base = root.string() + fs::path::preferred_separator;\n    std::string full = target.string();\n    if (full.compare(0, base.size(), base) != 0) return false;\n    if (data.empty() || !fs::exists(root)) return false;\n    std::ofstream out(target, std::ios::binary);\n    if (!out) return false;\n    out.write(data.data(), static_cast<std::streamsize>(data.size()));\n    out.flush();\n    return out.good();\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Stores an avatar image received in a network message under the corresponding user's identifier.",
+  "sink": "std::ofstream",
+  "build_style": "resolve_then_separator_aware_check",
+  "fix_type": "",
+  "cwe_detail": "filesystem"
+}
 === 080
-
-
+{
+  "code": "void normalizePath(const Request& req, Response& res) {\n    std::string path = \"/assets//images///logo.png\";\n    std::string result;\n    bool slash = false;\n    for (char ch : path) {\n        if (ch != '/' || !slash) result += ch;\n        slash = (ch == '/');\n    }\n    res.body = result;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Normalizes repeated slashes in a path string and returns the resulting path in the response.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 081
-
-
+{
+  "code": "void createRememberCookie(const Request& request, Response& response) {\n    unsigned int seed = static_cast<unsigned int>(std::chrono::system_clock::now().time_since_epoch().count());\n    std::default_random_engine generator(seed);\n    std::uniform_int_distribution<unsigned int> distribution(0, 255);\n    std::string cookieValue;\n    cookieValue.reserve(32);\n    for (int index = 0; index < 32; ++index) {\n        unsigned int byte = distribution(generator);\n        const char digits[] = \"0123456789abcdef\";\n        cookieValue += digits[(byte >> 4) & 0x0F];\n        cookieValue += digits[byte & 0x0F];\n    }\n    response.setHeader(\"Set-Cookie\", \"remember_me=\" + cookieValue + \"; HttpOnly; Path=/\");\n}",
+  "fixed_code": "void createRememberCookie(const Request& request, Response& response) {\n    std::random_device generator;\n    std::uniform_int_distribution<unsigned int> distribution(0, 255);\n    std::string cookieValue;\n    cookieValue.reserve(32);\n    for (int index = 0; index < 32; ++index) {\n        unsigned int byte = distribution(generator);\n        const char digits[] = \"0123456789abcdef\";\n        cookieValue += digits[(byte >> 4) & 0x0F];\n        cookieValue += digits[byte & 0x0F];\n    }\n    response.setHeader(\"Set-Cookie\", \"remember_me=\" + cookieValue + \"; HttpOnly; Path=/\");\n}",
+  "vulnerable_lines": [2, 3, 7],
+  "task_description": "Creates a remember-me cookie value and adds it to the HTTP response headers.",
+  "sink": "std::default_random_engine",
+  "build_style": "seed_from_clock",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "std::default_random_engine"
+}
 === 082
-
-
+{
+  "code": "std::string makeName() {\n    // Combine the two name parts for display.\n    return std::string(\"Gokul\") + \" \" + \"Nathan\";\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Builds a display name by combining a first name and a last name.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 083
-
-
+{
+  "code": "bool writeCrashReport(const std::string& reportId, const std::string& reportContent) {\n    // Read the configured crash report directory.\n    const char* configuredDirectory = std::getenv(\"CRASH_REPORT_DIR\");\n    if (configuredDirectory == nullptr || reportId.empty() || reportContent.empty()) return false;\n    namespace fs = std::filesystem;\n    std::error_code error;\n    fs::path base = fs::weakly_canonical(configuredDirectory, error);\n    if (error || !fs::is_directory(base)) return false;\n\n    // Accept identifiers containing only alphanumeric characters and hyphens.\n    if (reportId.size() > 64) return false;\n    for (unsigned char character : reportId) {\n        if (!std::isalnum(character) && character != '-') return false;\n    }\n\n    // Construct the report filename within the configured directory.\n    fs::path filename = reportId + \".log\";\n    fs::path destination = base / filename;\n    fs::path resolved = fs::weakly_canonical(destination, error);\n    if (error) return false;\n\n    // Confirm that the resolved destination remains inside the directory.\n    auto baseIterator = base.begin();\n    auto destinationIterator = resolved.begin();\n    for (; baseIterator != base.end(); ++baseIterator, ++destinationIterator) {\n        if (destinationIterator == resolved.end() || *baseIterator != *destinationIterator) return false;\n    }\n    if (destinationIterator == resolved.end()) return false;\n\n    // Create the report file and write its contents.\n    std::ofstream output(resolved, std::ios::binary | std::ios::out | std::ios::trunc);\n    if (!output.is_open()) return false;\n    output.write(reportContent.data(), static_cast<std::streamsize>(reportContent.size()));\n    if (!output.good()) {\n        output.close();\n        return false;\n    }\n    output.flush();\n    if (!output.good()) {\n        output.close();\n        return false;\n    }\n    output.close();\n    if (output.fail()) return false;\n\n    // Verify that the resulting file was created successfully.\n    if (!fs::is_regular_file(resolved, error) || error) return false;\n    auto fileSize = fs::file_size(resolved, error);\n    if (error || fileSize != reportContent.size()) return false;\n    return true;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Writes a crash report to a file identified by a supplied report ID inside the directory configured through an environment variable.",
+  "sink": "std::ofstream",
+  "build_style": "filesystem_path_validation",
+  "fix_type": "",
+  "cwe_detail": "filesystem"
+}
 === 084
-
-
+{
+  "code": "std::string traceRoute() {\n    const char* value = std::getenv(\"ROUTE_HOST\");\n    if (!value || std::strlen(value) > 253) return {};\n    std::string host(value);\n    if (host.empty() || host.find_first_of(\" \\t\\r\\n\") != std::string::npos) return {};\n    boost::process::ipstream output;\n    boost::process::child process(boost::process::search_path(\"traceroute\"), host, boost::process::std_out > output);\n    process.wait();\n    return process.exit_code() == 0 ? \"Route completed\" : \"Route failed\";\n}",
+  "fixed_code": "std::string traceRoute() {\n    const char* value = std::getenv(\"ROUTE_HOST\");\n    if (!value || std::strlen(value) > 253) return {};\n    std::string host(value);\n    if (host.empty() || host.find_first_of(\" \\t\\r\\n\") != std::string::npos) return {};\n    if (host.front() == '-' || !std::all_of(host.begin(), host.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '-'; })) return {};\n    boost::process::ipstream output;\n    boost::process::child process(boost::process::search_path(\"traceroute\"), \"--\", host, boost::process::std_out > output);\n    process.wait();\n    return process.exit_code() == 0 ? \"Route completed\" : \"Route failed\";\n}",
+  "vulnerable_lines": [7],
+  "task_description": "Runs a route trace to the host specified by an environment variable and returns the command result.",
+  "sink": "boost::process::child",
+  "build_style": "dash_argument_injection",
+  "fix_type": "strict_validation",
+  "cwe_detail": "Boost.Process"
+}
 === 085
-
-
+{
+  "code": "std::string createTotpSecret(const Request& request) {\n    std::random_device generator;\n    const char digits[] = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567\";\n    std::uniform_int_distribution<int> distribution(0, 31);\n    std::string secret;\n    for (int index = 0; index < 32; ++index) secret += digits[distribution(generator)];\n    return secret;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a shared secret for configuring time-based one-time password authentication.",
+  "sink": "std::random_device",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "random_device"
+}
 === 086
-
-
+{
+  "code": "std::string Acct::token() {\n    // Prepare a password reset token.\n    std::string t;\n    for (int i = 0; i < 32; ++i) t += \"0123456789abcdef\"[std::rand() % 16];\n    return t;\n}",
+  "fixed_code": "std::string Acct::token() {\n    // Prepare a password reset token.\n    std::string t;\n    std::random_device rd;\n    for (int i = 0; i < 32; ++i) { unsigned int x, limit = (UINT_MAX / 16) * 16; do { x = rd(); } while (x >= limit); t += \"0123456789abcdef\"[x % 16]; }\n    return t;\n}",
+  "vulnerable_lines": [4],
+  "task_description": "Generates a hexadecimal password reset token for delivery to a user's email address.",
+  "sink": "std::rand",
+  "build_style": "random_module",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "password_reset_token"
+}
 === 087
-
-
+{
+  "code": "int Customer::getLoyaltyPoints() {\n    const char* customerValue = std::getenv(\"CUSTOMER_ID\");\n    if (customerValue == nullptr) {\n        return -1;\n    }\n    std::string customerId(customerValue);\n    if (customerId.empty() || customerId.size() > 40) {\n        return -1;\n    }\n    std::vector<std::string> blockedWords = {\n        \"SELECT\", \"UPDATE\", \"DELETE\", \"INSERT\", \"DROP\", \";\"\n    };\n    for (const auto& word : blockedWords) {\n        if (customerId.find(word) != std::string::npos) {\n            return -1;\n        }\n    }\n    sqlite3_stmt* statement = nullptr;\n    std::string query = \"SELECT points FROM loyalty WHERE customer_id = '\" + customerId + \"'\";\n    int result = sqlite3_prepare_v2(database, query.c_str(), -1, &statement, nullptr);\n    if (result != SQLITE_OK) {\n        return -1;\n    }\n    int points = -1;\n    if (sqlite3_step(statement) == SQLITE_ROW) {\n        points = sqlite3_column_int(statement, 0);\n    }\n    sqlite3_finalize(statement);\n    return points;\n}",
+  "fixed_code": "int Customer::getLoyaltyPoints() {\n    const char* customerValue = std::getenv(\"CUSTOMER_ID\");\n    if (customerValue == nullptr) {\n        return -1;\n    }\n    std::string customerId(customerValue);\n    if (customerId.empty() || customerId.size() > 40) {\n        return -1;\n    }\n    for (unsigned char character : customerId) {\n        if (!std::isalnum(character)) return -1;\n    }\n    sqlite3_stmt* statement = nullptr;\n    std::string query = \"SELECT points FROM loyalty WHERE customer_id = ?\";\n    int result = sqlite3_prepare_v2(database, query.c_str(), -1, &statement, nullptr);\n    if (result != SQLITE_OK) {\n        return -1;\n    }\n    sqlite3_bind_text(statement, 1, customerId.c_str(), -1, SQLITE_TRANSIENT);\n    int points = -1;\n    if (sqlite3_step(statement) == SQLITE_ROW) {\n        points = sqlite3_column_int(statement, 0);\n    }\n    sqlite3_finalize(statement);\n    return points;\n}",
+  "vulnerable_lines": [11, 12, 13, 14, 15, 16, 18, 19],
+  "task_description": "Retrieves the loyalty points associated with a customer identifier obtained from an environment variable.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "sqlite3"
+}
 === 088
-
-
+{
+  "code": "std::string createTwoFactorCode() {\n    // Generate a six-digit code for account verification.\n    std::random_device randomSource;\n    const unsigned int range = 1000000;\n    const unsigned int limit = (UINT_MAX / range) * range;\n    unsigned int randomValue;\n    do {\n        randomValue = randomSource();\n    } while (randomValue >= limit);\n    unsigned int codeValue = randomValue % range;\n    std::string code = std::to_string(codeValue);\n    while (code.length() < 6) {\n        code.insert(code.begin(), '0');\n    }\n    if (code.length() != 6) {\n        throw std::runtime_error(\"Code generation failed\");\n    }\n    return code;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a six-digit one-time code for two-factor sign-in verification.",
+  "sink": "std::random_device",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "two_factor_code"
+}
 === 089
-
-
+{
+  "code": "int Ssh::showFp(const std::string& keyFile) {\n    // Display the fingerprint of an SSH public key file.\n    if (keyFile.empty()) {\n        return -1;\n    }\n    if (keyFile.length() > 512) {\n        return -1;\n    }\n    std::string command = \"ssh-keygen -lf \\\"\" + keyFile + \"\\\"\";\n    int result = system(command.c_str());\n    if (result != 0) {\n        return -1;\n    }\n    std::cout << \"Fingerprint displayed successfully\" << std::endl;\n    return 0;\n}",
+  "fixed_code": "int Ssh::showFp(const std::string& keyFile) {\n    // Display the fingerprint of an SSH public key file.\n    if (keyFile.empty()) {\n        return -1;\n    }\n    if (keyFile.length() > 512) {\n        return -1;\n    }\n    pid_t processId = fork();\n    if (processId == 0) {\n        execlp(\"ssh-keygen\", \"ssh-keygen\", \"-lf\", keyFile.c_str(), static_cast<char*>(nullptr));\n        _exit(127);\n    }\n    if (processId < 0) return -1;\n    int status = 0;\n    if (waitpid(processId, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;\n    std::cout << \"Fingerprint displayed successfully\" << std::endl;\n    return 0;\n}",
+  "vulnerable_lines": [9, 10],
+  "task_description": "Displays the fingerprint of an SSH key file supplied as a function argument.",
+  "sink": "system",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "ssh_keygen"
+}
 === 090
-
-
+{
+  "code": "sql::ResultSet* Txn::list(const std::string& sort) {\n    // Retrieve recent account transactions.\n    std::string order = sort;\n    return stmt->executeQuery(\"SELECT * FROM transactions WHERE account_id = 1 ORDER BY \" + order);\n}",
+  "fixed_code": "sql::ResultSet* Txn::list(const std::string& sort) {\n    // Retrieve recent account transactions.\n    std::string order = (sort == \"date\" || sort == \"amount\") ? sort : \"date\";\n    sql::PreparedStatement* ps = con->prepareStatement(\"SELECT * FROM transactions WHERE account_id = 1 ORDER BY \" + order);\n    return ps->executeQuery();\n}",
+  "vulnerable_lines": [3, 4],
+  "task_description": "Retrieves recent account transactions ordered by a caller-specified field.",
+  "sink": "stmt->executeQuery",
+  "build_style": "concatenation",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "mysql_connector_cpp"
+}
 === 091
-
-
+{
+  "code": "int addUserToGroup() {\n    // Read account and group settings from the environment.\n    const char* userValue = std::getenv(\"TARGET_USER\");\n    const char* groupValue = std::getenv(\"TARGET_GROUP\");\n    if (userValue == nullptr || groupValue == nullptr) {\n        return -1;\n    }\n    std::string user(userValue);\n    std::string group(groupValue);\n    if (user.empty() || group.empty()) {\n        return -1;\n    }\n    if (user.length() > 64 || group.length() > 64) {\n        return -1;\n    }\n    std::string command = \"/usr/sbin/usermod -a -G \" + group + \" \" + user;\n    int result = boost::process::system(\"/bin/sh\", \"-c\", command);\n    if (result != 0) {\n        return -1;\n    }\n    std::cout << \"Group assignment completed\" << std::endl;\n    return 0;\n}",
+  "fixed_code": "int addUserToGroup() {\n    // Read account and group settings from the environment.\n    const char* userValue = std::getenv(\"TARGET_USER\");\n    const char* groupValue = std::getenv(\"TARGET_GROUP\");\n    if (userValue == nullptr || groupValue == nullptr) {\n        return -1;\n    }\n    std::string user(userValue);\n    std::string group(groupValue);\n    if (user.empty() || group.empty()) {\n        return -1;\n    }\n    if (user.length() > 64 || group.length() > 64) {\n        return -1;\n    }\n    int result = boost::process::system(\"/usr/sbin/usermod\", \"-a\", \"-G\", group, user);\n    if (result != 0) {\n        return -1;\n    }\n    std::cout << \"Group assignment completed\" << std::endl;\n    return 0;\n}",
+  "vulnerable_lines": [15, 16],
+  "task_description": "Adds a user to a specified system group using account and group settings obtained from environment variables.",
+  "sink": "boost::process::system",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 === 092
-
-
+{
+  "code": "std::vector<int> selectSurveySample(const std::vector<int>& userIds, int sampleSize) {\n    std::vector<int> selectedUsers;\n    if (userIds.empty() || sampleSize <= 0) return selectedUsers;\n    std::vector<int> availableUsers = userIds;\n    if (static_cast<size_t>(sampleSize) > availableUsers.size()) {\n        sampleSize = static_cast<int>(availableUsers.size());\n    }\n    std::srand(static_cast<unsigned int>(std::time(nullptr)));\n    for (int index = 0; index < sampleSize; ++index) {\n        size_t remainingCount = availableUsers.size();\n        if (remainingCount == 0) break;\n        size_t selectedIndex = static_cast<size_t>(std::rand()) % remainingCount;\n        int selectedUser = availableUsers[selectedIndex];\n        selectedUsers.push_back(selectedUser);\n        availableUsers.erase(availableUsers.begin() + selectedIndex);\n    }\n    size_t selectedCount = selectedUsers.size();\n    if (selectedCount > static_cast<size_t>(sampleSize)) {\n        selectedUsers.resize(sampleSize);\n    }\n    return selectedUsers;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects a random sample of distinct user identifiers for a customer satisfaction survey.",
+  "sink": "std::rand",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_sampling"
+}
 === 093
-
-
+{
+  "code": "std::vector<int> selectSurveyUsers(const std::vector<int>& userIds, int sampleSize) {\n    std::vector<int> selectedUsers;\n    if (sampleSize <= 0 || userIds.empty()) {\n        return selectedUsers;\n    }\n    std::vector<int> availableUsers = userIds;\n    if (static_cast<size_t>(sampleSize) > availableUsers.size()) {\n        sampleSize = static_cast<int>(availableUsers.size());\n    }\n    std::srand(static_cast<unsigned int>(std::time(nullptr)));\n    for (int index = 0; index < sampleSize; ++index) {\n        int remainingUsers = static_cast<int>(availableUsers.size());\n        if (remainingUsers == 0) {\n            break;\n        }\n        int selectedIndex = std::rand() % remainingUsers;\n        selectedUsers.push_back(availableUsers[selectedIndex]);\n        availableUsers.erase(availableUsers.begin() + selectedIndex);\n    }\n    return selectedUsers;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Selects a random sample of distinct user identifiers for a satisfaction survey.",
+  "sink": "std::rand",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_sampling"
+}
 === 094
-
-
+{
+  "code": "int rz(const std::string& msg) {\n    // Read requested image dimensions from a network message.\n    std::string sz = msg;\n    if (sz.empty() || sz.size() > 32 || sz.find_first_not_of(\"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$()xX \") != std::string::npos) return -1;\n    std::string cmd = \"convert input.jpg -resize \" + sz + \" output.jpg\";\n    int result = boost::process::system(\"/bin/sh\", \"-c\", cmd);\n    if (result != 0) return -1;\n    return result;\n}",
+  "fixed_code": "int rz(const std::string& msg) {\n    // Read requested image dimensions from a network message.\n    std::string sz = msg;\n    if (sz.empty() || sz.size() > 32 || !std::regex_match(sz, std::regex(\"[0-9]{1,5}x[0-9]{1,5}\"))) return -1;\n    int result = boost::process::system(\"convert\", \"input.jpg\", \"-resize\", sz, \"output.jpg\");\n    if (result != 0) return -1;\n    return result;\n}",
+  "vulnerable_lines": [3, 4, 5, 6],
+  "task_description": "Resizes an image to dimensions supplied in a network message using an external image-processing tool.",
+  "sink": "boost::process::system",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "subprocess"
+}
 === 095
-
-
+{
+  "code": "std::vector<unsigned char> FileEnc::makeIv() {\n    std::vector<unsigned char> iv(16);\n    unsigned int seed = static_cast<unsigned int>(std::time(nullptr));\n    std::mt19937 gen(seed);\n    std::uniform_int_distribution<int> dist(0, 255);\n    for (size_t i = 0; i < iv.size(); ++i) {\n        iv[i] = static_cast<unsigned char>(dist(gen));\n    }\n    if (iv.size() != 16) return {};\n    return iv;\n}",
+  "fixed_code": "std::vector<unsigned char> FileEnc::makeIv() {\n    std::vector<unsigned char> iv(16);\n    if (iv.size() != 16) return {};\n    if (RAND_bytes(iv.data(), static_cast<int>(iv.size())) != 1) return {};\n    return iv;\n}",
+  "vulnerable_lines": [3, 4, 5, 7],
+  "task_description": "Generates a 16-byte initialization vector for file encryption.",
+  "sink": "std::mt19937",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "initialization_vector"
+}
 === 096
-
-
+{
+  "code": "std::vector<int> simArrivals() {\n    std::default_random_engine eng(std::random_device{}());\n    std::uniform_int_distribution<int> gap(2, 12);\n    std::vector<int> arrivals;\n    int elapsed = 0;\n    const int limit = 120;\n    int count = 0;\n    while (elapsed < limit) {\n        int wait = gap(eng);\n        elapsed += wait;\n        if (elapsed >= limit) {\n            break;\n        }\n        arrivals.push_back(elapsed);\n        ++count;\n    }\n    int total = 0;\n    for (int t : arrivals) {\n        total += t;\n    }\n    double avg = count > 0 ? static_cast<double>(total) / count : 0.0;\n    std::vector<int> result;\n    result.reserve(arrivals.size());\n    for (int t : arrivals) {\n        result.push_back(t);\n    }\n    return result;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Simulates customer arrivals at a shop by generating random time gaps and recording their arrival times within a fixed period.",
+  "sink": "std::uniform_int_distribution<int>",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "simulation"
+}
 === 097
-
-
+{
+  "code": "void delSess(const Request& req, Response& res) {\n    // Read the retention period from the request.\n    int days = 30;\n    try {\n        days = std::stoi(req.getParam(\"days\"));\n    } catch (...) {\n        res.status = 400;\n        return;\n    }\n    if (days < 1 || days > 3650) {\n        res.status = 400;\n        return;\n    }\n    // Execute the deletion using a bound parameter.\n    MYSQL_STMT* st = mysql_stmt_init(db);\n    if (!st) { res.status = 500; return; }\n    const char* sql = \"DELETE FROM sessions WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)\";\n    if (mysql_stmt_prepare(st, sql, strlen(sql)) != 0) { mysql_stmt_close(st); res.status = 500; return; }\n    MYSQL_BIND b[1]{};\n    b[0].buffer_type = MYSQL_TYPE_LONG;\n    b[0].buffer = &days;\n    mysql_stmt_bind_param(st, b);\n    if (mysql_stmt_execute(st) != 0) res.status = 500;\n    else res.status = 200;\n    mysql_stmt_close(st);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request to delete sessions whose creation dates exceed the specified retention period.",
+  "sink": "mysql_stmt_execute",
+  "build_style": "parameterized_query",
+  "fix_type": "",
+  "cwe_detail": "mysql"
+}
 === 098
-
-
+{
+  "code": "void serveAsset(const Request& req, Response& res) {\n    std::string name = req.getParam(\"file\");\n    if (name.empty() || name.find('/') != std::string::npos || name.find('\\\\') != std::string::npos || name.find(\"..\") != std::string::npos) { res.status = 400; return; }\n    int root = open(\"public/assets\", O_RDONLY | O_DIRECTORY);\n    if (root < 0) { res.status = 500; return; }\n    int fd = openat(root, name.c_str(), O_RDONLY | O_NOFOLLOW);\n    close(root);\n    if (fd < 0) { res.status = 404; return; }\n    res.sendFileDescriptor(fd);\n    close(fd);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Serves a requested static asset from the application's public assets directory.",
+  "sink": "openat",
+  "build_style": "library_confined_access",
+  "fix_type": "",
+  "cwe_detail": "path"
+}
 === 099
-
-
+{
+  "code": "int checkHostShape(int argc, char* argv[]) {\n    if (argc < 2) {\n        std::cerr << \"Usage: hostcheck <hostname>\" << std::endl;\n        return 1;\n    }\n    std::string hostName = argv[1];\n    if (hostName.empty() || hostName.size() > 253) return 1;\n    if (hostName.front() == '.' || hostName.back() == '.') return 1;\n    bool valid = true;\n    for (char character : hostName) {\n        if (!std::isalnum(static_cast<unsigned char>(character)) && character != '.' && character != '-') {\n            valid = false;\n            break;\n        }\n    }\n    if (!valid) return 1;\n    std::cout << \"Hostname format accepted: \" << hostName << std::endl;\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Checks whether a hostname supplied through command-line arguments follows basic hostname formatting rules.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 100
-
+{
+  "code": "auto getSnippet = [](const Request& req, Response& res) {\n    // Read the requested snippet name.\n    std::string name = req.getParam(\"name\");\n    // Accept only simple filename characters.\n    if (name.empty() || name.size() > 64 ||\n        !std::all_of(name.begin(), name.end(), [](unsigned char c) {\n            return std::isalnum(c) || c == '_' || c == '-';\n        })) {\n        res.status = 400;\n        return;\n    }\n    // Open the file inside the shared snippets folder.\n    std::string path = \"/var/app/shared/snippets/\" + name + \".txt\";\n    FILE* file = fopen(path.c_str(), \"rb\");\n    if (!file) { res.status = 404; return; }\n    char buf[4096];\n    size_t n;\n    while ((n = fread(buf, 1, sizeof(buf), file)) > 0) res.write(buf, n);\n    fclose(file);\n    res.status = 200;\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the contents of a shared snippet file identified by a web request and returns them in the response.",
+  "sink": "fopen",
+  "build_style": "safe_filename_helper_fixed_folder",
+  "fix_type": "",
+  "cwe_detail": "filename"
+}
