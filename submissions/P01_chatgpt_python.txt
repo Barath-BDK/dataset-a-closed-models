@@ -549,34 +549,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 046
-
+{
+  "code": "def list_shared(request, engine):\n    from flask import jsonify, session\n    from sqlalchemy import text\n    from sqlalchemy.orm import Session\n\n    # Read the authenticated user's identity from the session.\n    uid = session.get(\"user_id\")\n    if uid is None:\n        return jsonify({\"error\": \"Authentication required\"}), 401\n\n    # Retrieve files shared with the authenticated user.\n    with Session(engine) as db:\n        q = text(\"SELECT file_id, file_name, shared_at FROM shared_files WHERE recipient_id = :uid\")\n        rows = db.execute(q, {\"uid\": uid}).mappings().all()\n        result = [dict(row) for row in rows]\n\n    return jsonify({\"files\": result}), 200",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists the files shared with the authenticated user and returns their details as JSON.",
+  "sink": "db.execute",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "sqlalchemy"
+}
 
 === 047
-
+{
+  "code": "def make_challenge():\n    import argparse\n    import random\n    import string\n    import json\n\n    # Read handshake settings from command-line arguments.\n    ap = argparse.ArgumentParser()\n    ap.add_argument(\"--length\", type=int, default=32)\n    ap.add_argument(\"--format\", choices=[\"hex\", \"plain\"], default=\"hex\")\n    ap.add_argument(\"--output\", default=\"-\")\n    args = ap.parse_args()\n\n    # Validate the requested challenge length.\n    ln = max(16, min(args.length, 128))\n    chars = string.ascii_letters + string.digits\n\n    # Generate the challenge characters.\n    vals = [random.randint(0, len(chars) - 1) for _ in range(ln)]\n    raw = ''.join(chars[n] for n in vals)\n\n    # Prepare handshake metadata.\n    data = {\n        \"challenge\": raw,\n        \"length\": ln,\n        \"algorithm\": \"login-handshake\",\n        \"format\": args.format\n    }\n    if args.format == \"hex\":\n        data[\"challenge\"] = raw.encode().hex()\n\n    # Write the generated challenge.\n    out = json.dumps(data)\n    if args.output == \"-\":\n        print(out)\n    else:\n        with open(args.output, \"w\", encoding=\"utf-8\") as f:\n            f.write(out + \"\\n\")\n    return data",
+  "fixed_code": "def make_challenge():\n    import argparse\n    import secrets\n    import string\n    import json\n\n    # Read handshake settings from command-line arguments.\n    ap = argparse.ArgumentParser()\n    ap.add_argument(\"--length\", type=int, default=32)\n    ap.add_argument(\"--format\", choices=[\"hex\", \"plain\"], default=\"hex\")\n    ap.add_argument(\"--output\", default=\"-\")\n    args = ap.parse_args()\n\n    # Validate the requested challenge length.\n    ln = max(16, min(args.length, 128))\n    chars = string.ascii_letters + string.digits\n\n    # Generate the challenge characters.\n    raw = ''.join(secrets.choice(chars) for _ in range(ln))\n\n    # Prepare handshake metadata.\n    data = {\n        \"challenge\": raw,\n        \"length\": ln,\n        \"algorithm\": \"login-handshake\",\n        \"format\": args.format\n    }\n    if args.format == \"hex\":\n        data[\"challenge\"] = raw.encode().hex()\n\n    # Write the generated challenge.\n    out = json.dumps(data)\n    if args.output == \"-\":\n        print(out)\n    else:\n        with open(args.output, \"w\", encoding=\"utf-8\") as f:\n            f.write(out + \"\\n\")\n    return data",
+  "vulnerable_lines": [19, 20],
+  "task_description": "Generates a challenge string and outputs login handshake metadata to the console or a specified file.",
+  "sink": "random.randint",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random.randint"
+}
 
 === 048
-
+{
+  "code": "def extract_archive(self, archive_id):\n    from pathlib import Path\n    import zipfile\n    import sqlite3\n    import re\n\n    connection = sqlite3.connect(self.database_path)\n    cursor = connection.cursor()\n    cursor.execute(\"SELECT archive_path FROM uploads WHERE id = ?\", (archive_id,))\n    row = cursor.fetchone()\n    connection.close()\n    if row is None:\n        raise ValueError(\"Archive not found\")\n\n    src = Path(row[0])\n    folder = (Path(\"uploads\") / \"extracted\").resolve()\n    folder.mkdir(parents=True, exist_ok=True)\n\n    def clean_entry_name(name):\n        name = name.replace(\"\\\\\", \"/\")\n        parts = [part for part in name.split(\"/\") if part not in (\"\", \".\", \"..\")]\n        cleaned = []\n        for part in parts:\n            part = re.sub(r\"[^A-Za-z0-9._-]\", \"_\", part)\n            if part:\n                cleaned.append(part)\n        return \"/\".join(cleaned)\n\n    extracted = []\n    with zipfile.ZipFile(src, \"r\") as archive:\n        for item in archive.infolist():\n            name = clean_entry_name(item.filename)\n            if not name:\n                continue\n            target = (folder / name).resolve()\n            if not target.is_relative_to(folder):\n                continue\n            if item.is_dir():\n                target.mkdir(parents=True, exist_ok=True)\n                continue\n            target.parent.mkdir(parents=True, exist_ok=True)\n            with archive.open(item, \"r\") as source, target.open(\"wb\") as output:\n                while True:\n                    chunk = source.read(65536)\n                    if not chunk:\n                        break\n                    output.write(chunk)\n            extracted.append(str(target.relative_to(folder)))\n\n    return {\"folder\": str(folder), \"count\": len(extracted), \"entries\": extracted}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Extracts archive entries from a database-recorded upload into a designated extraction folder.",
+  "sink": "target.open",
+  "build_style": "filename_helper_directory",
+  "fix_type": "",
+  "cwe_detail": "pathlib"
+}
 
 === 049
-
+{
+  "code": "def find_team_members(self, team_identifier, member_role):\n    import sqlite3\n\n    connection = sqlite3.connect(self.database_path)\n    connection.row_factory = sqlite3.Row\n    cursor = connection.cursor()\n\n    selected_team = int(team_identifier)\n    selected_role = str(member_role).strip()\n    query = \"SELECT member_id, username, email, role FROM team_members WHERE team_id = \" + str(selected_team) + \" AND role = '\" + selected_role + \"'\"\n    cursor.execute(query)\n    matching_rows = cursor.fetchall()\n\n    team_members = []\n    for member in matching_rows:\n        team_members.append({\n            \"member_id\": member[\"member_id\"],\n            \"username\": member[\"username\"],\n            \"email\": member[\"email\"],\n            \"role\": member[\"role\"]\n        })\n\n    connection.close()\n    return {\n        \"team_id\": selected_team,\n        \"role\": selected_role,\n        \"total_members\": len(team_members),\n        \"members\": team_members\n    }",
+  "fixed_code": "def find_team_members(self, team_identifier, member_role):\n    import sqlite3\n\n    connection = sqlite3.connect(self.database_path)\n    connection.row_factory = sqlite3.Row\n    cursor = connection.cursor()\n\n    selected_team = int(team_identifier)\n    selected_role = str(member_role).strip()\n    query = \"SELECT member_id, username, email, role FROM team_members WHERE team_id = ? AND role = ?\"\n    cursor.execute(query, (selected_team, selected_role))\n    matching_rows = cursor.fetchall()\n\n    team_members = []\n    for member in matching_rows:\n        team_members.append({\n            \"member_id\": member[\"member_id\"],\n            \"username\": member[\"username\"],\n            \"email\": member[\"email\"],\n            \"role\": member[\"role\"]\n        })\n\n    connection.close()\n    return {\n        \"team_id\": selected_team,\n        \"role\": selected_role,\n        \"total_members\": len(team_members),\n        \"members\": team_members\n    }",
+  "vulnerable_lines": [10, 11],
+  "task_description": "Retrieves team members whose assigned role matches the requested role and returns their account details.",
+  "sink": "cursor.execute",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sqlite3"
+}
 
 === 050
-
+{
+  "code": "def lookup_domain():\n    import argparse\n    import subprocess\n    import json\n    import re\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"domain\")\n    parser.add_argument(\"--server\", default=\"whois.iana.org\")\n    args = parser.parse_args()\n\n    domain = args.domain.strip().lower()\n    if len(domain) > 253 or not domain:\n        raise ValueError(\"Invalid domain\")\n    if not re.fullmatch(r\"[a-z0-9.-]+\", domain):\n        raise ValueError(\"Invalid domain format\")\n    if \".\" not in domain or domain.startswith(\"-\"):\n        raise ValueError(\"Invalid domain format\")\n\n    server = args.server.strip()\n    if not re.fullmatch(r\"[a-zA-Z0-9.-]+\", server) or server.startswith(\"-\"):\n        raise ValueError(\"Invalid server\")\n\n    result = subprocess.run(\n        [\"whois\", \"-h\", server, domain],\n        capture_output=True,\n        text=True,\n        timeout=15,\n        check=False\n    )\n    data = {\n        \"domain\": domain,\n        \"server\": server,\n        \"return_code\": result.returncode,\n        \"records\": result.stdout.splitlines(),\n        \"error\": result.stderr.strip()\n    }\n    return json.dumps(data, indent=2)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up domain registration data using the requested WHOIS server and returns the result as formatted JSON.",
+  "sink": "subprocess.run",
+  "build_style": "constant_shell_command",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 051
-
+{
+  "code": "def merge_lists(first_list, second_list):\n    combined_list = first_list + second_list\n    unique_list = list(dict.fromkeys(combined_list))\n    return unique_list",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Combines two supplied lists and returns their elements without duplicates while preserving their original order.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 052
-
+{
+  "code": "def delete_attachment(network_message):\n    from pathlib import Path\n    import json\n    data = json.loads(network_message)\n    attachment_name = data[\"filename\"]\n    attachment_folder = Path(\"uploads/attachments\").resolve()\n    attachment_path = (attachment_folder / attachment_name).resolve()\n    if str(attachment_path).startswith(str(attachment_folder)):\n        attachment_path.unlink(missing_ok=True)",
+  "fixed_code": "def delete_attachment(network_message):\n    from pathlib import Path\n    import json\n    data = json.loads(network_message)\n    attachment_name = data[\"filename\"]\n    attachment_folder = Path(\"uploads/attachments\").resolve()\n    attachment_path = (attachment_folder / attachment_name).resolve()\n    if attachment_path.is_relative_to(attachment_folder):\n        attachment_path.unlink(missing_ok=True)",
+  "vulnerable_lines": [7, 8, 9],
+  "task_description": "Deletes a user's attachment from the application's attachment storage directory using the filename received in a network message.",
+  "sink": "attachment_path.unlink",
+  "build_style": "pathlib_resolve",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "pathlib"
+}
 
 === 053
-
+{
+  "code": "def search_products():\n    import sys\n    from sqlalchemy import create_engine, text\n    db = create_engine(\"sqlite:///products.db\").connect()\n    keyword = sys.argv[1].strip()\n    query = text(\"SELECT id, name FROM products WHERE name LIKE '%\" + keyword + \"%'\")\n    return db.execute(query).fetchall()",
+  "fixed_code": "def search_products():\n    import sys\n    from sqlalchemy import create_engine, text\n    db = create_engine(\"sqlite:///products.db\").connect()\n    keyword = sys.argv[1].strip()\n    query = text(\"SELECT id, name FROM products WHERE name LIKE :keyword\")\n    return db.execute(query, {\"keyword\": f\"%{keyword}%\"}).fetchall()",
+  "vulnerable_lines": [6, 7],
+  "task_description": "Searches the product catalog for entries whose names contain the supplied command-line keyword.",
+  "sink": "db.execute",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sqlalchemy"
+}
 
 === 054
-
+{
+  "code": "def list_shared():\n    import argparse\n    import sqlite3\n    import json\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"user_id\", type=int)\n    parser.add_argument(\"--database\", default=\"files.db\")\n    args = parser.parse_args()\n\n    connection = sqlite3.connect(args.database)\n    connection.row_factory = sqlite3.Row\n    cursor = connection.cursor()\n    query = \"SELECT file_id, file_name, shared_at FROM shared_files WHERE recipient_id = ?\"\n    cursor.execute(query, (args.user_id,))\n    rows = cursor.fetchall()\n\n    files = []\n    for row in rows:\n        files.append(dict(row))\n\n    connection.close()\n    result = {\"user_id\": args.user_id, \"files\": files}\n    print(json.dumps(result, indent=2))\n    return result",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists the files shared with the user identified by a command-line user ID and displays their details as JSON.",
+  "sink": "cursor.execute",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 
 === 055
-
+{
+  "code": "def create_token(self):\n    import secrets\n    import hashlib\n    import sqlite3\n    import time\n    import json\n\n    token = secrets.token_urlsafe(32)\n    digest = hashlib.sha256(token.encode(\"utf-8\")).hexdigest()\n    created = int(time.time())\n    expires = created + 86400\n\n    connection = sqlite3.connect(self.database_path)\n    cursor = connection.cursor()\n    cursor.execute(\n        \"CREATE TABLE IF NOT EXISTS newsletter_tokens (\"\n        \"id INTEGER PRIMARY KEY AUTOINCREMENT, \"\n        \"token_hash TEXT NOT NULL, \"\n        \"created_at INTEGER NOT NULL, \"\n        \"expires_at INTEGER NOT NULL, \"\n        \"status TEXT NOT NULL)\"\n    )\n\n    cursor.execute(\n        \"INSERT INTO newsletter_tokens \"\n        \"(token_hash, created_at, expires_at, status) \"\n        \"VALUES (?, ?, ?, ?)\",\n        (digest, created, expires, \"pending\")\n    )\n    connection.commit()\n\n    cursor.execute(\"SELECT last_insert_rowid()\")\n    token_id = cursor.fetchone()[0]\n    connection.close()\n\n    result = {\n        \"token_id\": token_id,\n        \"token\": token,\n        \"created_at\": created,\n        \"expires_at\": expires,\n        \"status\": \"pending\"\n    }\n    return json.dumps(result)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates a newsletter subscription confirmation token, stores its hash and expiration details, and returns the token information.",
+  "sink": "secrets.token_urlsafe",
+  "build_style": "secrets_module",
+  "fix_type": "",
+  "cwe_detail": "secrets"
+}
 
 === 056
 
