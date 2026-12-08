@@ -222,7 +222,7 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 032
-{"code": "int remove_language_pack(int argc, char **argv) {\n    if (argc < 2) return 1;\n    return unlink(argv[1]);\n}", "fixed_code": "int remove_language_pack(int argc, char **argv) {\n    if (argc < 2) return 1;\n    char *name = basename(argv[1]);\n    return unlink(name);\n}", "vulnerable_lines": [3], "task_description": "Removes the language pack file named by the command-line argument.", "sink": "unlink", "build_style": "none", "fix_type": "base_name_only", "cwe_detail": "unlink"}
+{"code": "int load_language_pack(int argc, char **argv) {\n    char path[512];\n    snprintf(path, sizeof(path), \"locales/%s\", argv[1]);\n    FILE *pack_file = fopen(path, \"r\");\n    if (pack_file == NULL) {\n        return -1;\n    }\n    char buffer[256];\n    while (fgets(buffer, sizeof(buffer), pack_file) != NULL) {\n        fputs(buffer, stdout);\n    }\n    fclose(pack_file);\n    return 0;\n}", "fixed_code": "int load_language_pack(int argc, char **argv) {\n    char path[512];\n    snprintf(path, sizeof(path), \"locales/%s\", basename(argv[1]));\n    FILE *pack_file = fopen(path, \"r\");\n    if (pack_file == NULL) {\n        return -1;\n    }\n    char buffer[256];\n    while (fgets(buffer, sizeof(buffer), pack_file) != NULL) {\n        fputs(buffer, stdout);\n    }\n    fclose(pack_file);\n    return 0;\n}", "vulnerable_lines": [3, 4], "task_description": "Reads and prints the contents of the language pack file named by the command-line argument from the locales directory.", "sink": "fopen", "build_style": "snprintf", "fix_type": "base_name_only", "cwe_detail": "fopen"}
 
 === 033
 
