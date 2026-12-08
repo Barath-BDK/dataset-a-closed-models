@@ -523,34 +523,71 @@ If a row could not be made, write SKIP and the reason under its line.
 {"code": "int pick_sample(int *pop, int n, int k, int (*cb)(int *, int))\n{\n    int i, j, t;\n    int *sel = (int *)malloc(k * sizeof(int));\n    if (sel == NULL)\n        return -1;\n    srand((unsigned)time(NULL));\n    for (i = 0; i < k; i++)\n        sel[i] = pop[i];\n    for (i = k; i < n; i++) {\n        j = rand() % (i + 1);\n        if (j < k) {\n            t = sel[j];\n            sel[j] = pop[i];\n            pop[i] = t;\n        }\n    }\n    t = cb(sel, k);\n    free(sel);\n    return t;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Selects a random sample of k users from a population array using reservoir sampling and passes the sample to a callback.", "sink": "srand", "build_style": "random_module", "fix_type": "", "cwe_detail": "none"}
 
 === 086
-
+{"code": "int del_att(int argc, char **argv) {\n    /* Remove the attachment file named by the user on the command line. */\n    if (argc < 2) {\n        fprintf(stderr, \"usage: %s <file>\\n\", argv[0]);\n        return 1;\n    }\n    char *p = argv[1];\n    /* Report which file is about to be removed. */\n    printf(\"removing %s\\n\", p);\n    int rc = unlink(p);\n    if (rc != 0) {\n        perror(\"unlink\");\n        return 1;\n    }\n    return 0;\n}", "fixed_code": "int del_att(int argc, char **argv) {\n    /* Remove the attachment file named by the user on the command line. */\n    if (argc < 2) {\n        fprintf(stderr, \"usage: %s <file>\\n\", argv[0]);\n        return 1;\n    }\n    char *p = argv[1];\n    const char *names[] = {\"a.txt\", \"b.txt\", \"c.txt\"};\n    int i, ok = 0;\n    for (i = 0; i < 3; i++) {\n        if (strcmp(p, names[i]) == 0) {\n            ok = 1;\n            break;\n        }\n    }\n    if (!ok) {\n        return 1;\n    }\n    /* Report which file is about to be removed. */\n    printf(\"removing %s\\n\", p);\n    int rc = unlink(p);\n    if (rc != 0) {\n        perror(\"unlink\");\n        return 1;\n    }\n    return 0;\n}", "vulnerable_lines": [9, 10], "task_description": "Deletes an attachment file whose name is taken from a command-line argument.", "sink": "unlink", "build_style": "none", "fix_type": "allow_list_mapping", "cwe_detail": "unlink"}
 
 === 087
-
+{
+  "code": "int del_old_sess(PGconn *c, const char *m, int d) {\n    char q[2048];\n    char b[1024];\n    int i, j;\n    int n;\n    int seen;\n    if (!c || !m || d < 0) return -1;\n    j = 0;\n    seen = 0;\n    n = (int)strlen(m);\n    for (i = 0; i < n && j < (int)sizeof(b) - 2; i++) {\n        if (m[i] == '\\'' && !seen) {\n            seen = 1;\n            b[j++] = '\\'';\n            b[j++] = '\\'';\n        } else {\n            b[j++] = m[i];\n        }\n    }\n    b[j] = '\\0';\n    snprintf(q, sizeof(q), \"DELETE FROM sessions WHERE owner = '%s' AND created < now() - interval '%d days'\", b, d);\n    PGresult *r = PQexec(c, q);\n    if (!r) return -2;\n    if (PQresultStatus(r) != PGRES_COMMAND_OK) {\n        PQclear(r);\n        return -3;\n    }\n    PQclear(r);\n    return 0;\n}",
+  "fixed_code": "int del_old_sess(PGconn *c, const char *m, int d) {\n    char q[2048];\n    char b[1024];\n    int i, j;\n    int n;\n    int seen;\n    if (!c || !m || d < 0) return -1;\n    j = 0;\n    seen = 0;\n    n = (int)strlen(m);\n    for (i = 0; i < n && j < (int)sizeof(b) - 1; i++) {\n        b[j++] = m[i];\n    }\n    b[j] = '\\0';\n    snprintf(q, sizeof(q), \"DELETE FROM sessions WHERE owner = $1 AND created < now() - interval '%d days'\", d);\n    const char *p[1];\n    p[0] = b;\n    PGresult *r = PQexecParams(c, q, 1, NULL, p, NULL, NULL, 0);\n    if (!r) return -2;\n    if (PQresultStatus(r) != PGRES_COMMAND_OK) {\n        PQclear(r);\n        return -3;\n    }\n    PQclear(r);\n    return 0;\n}",
+  "vulnerable_lines": [12, 13, 14, 15, 16, 17, 18, 21, 22],
+  "task_description": "Deletes sessions owned by a given name that are older than a number of days.",
+  "sink": "PQexec",
+  "build_style": "snprintf",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "postgresql"
+}
 
 === 088
-
+{
+  "code": "void create_upload_id(char *identifier_out, size_t identifier_length) {\n    /* Seed the generator once from the current time and process id. */\n    unsigned int seed_value = (unsigned int)time(NULL) ^ (unsigned int)getpid();\n    srand(seed_value);\n\n    static const char alphabet[] = \"0123456789abcdefghijklmnopqrstuvwxyz\";\n    size_t index;\n\n    for (index = 0; index < identifier_length - 1; index++) {\n        int next_value = rand();\n        identifier_out[index] = alphabet[next_value % (sizeof(alphabet) - 1)];\n    }\n\n    identifier_out[identifier_length - 1] = '\\0';\n}",
+  "fixed_code": "void create_upload_id(char *identifier_out, size_t identifier_length) {\n    static const char alphabet[] = \"0123456789abcdefghijklmnopqrstuvwxyz\";\n    unsigned char random_bytes[32];\n    size_t index;\n\n    if (identifier_length < 2) {\n        if (identifier_length == 1) {\n            identifier_out[0] = '\\0';\n        }\n        return;\n    }\n\n    if (identifier_length - 1 > sizeof(random_bytes)) {\n        identifier_length = sizeof(random_bytes) + 1;\n    }\n\n    arc4random_buf(random_bytes, identifier_length - 1);\n\n    for (index = 0; index < identifier_length - 1; index++) {\n        identifier_out[index] = alphabet[random_bytes[index] % (sizeof(alphabet) - 1)];\n    }\n\n    identifier_out[identifier_length - 1] = '\\0';\n}",
+  "vulnerable_lines": [3, 4, 10, 11],
+  "task_description": "Generates a private upload identifier by filling a caller-supplied buffer with characters drawn from a random source seeded from the clock and process id.",
+  "sink": "srand",
+  "build_style": "seed_from_clock_or_pid",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "srand"
+}
 
 === 089
-
+{"code": "/* Build a report file name by prefixing a sequential number.\n   The caller supplies the storage buffer and its capacity. */\nvoid build_numbered_report_name(char *destination, size_t capacity, const char *prefix, unsigned int sequence)\n{\n    int written = snprintf(destination, capacity, \"%s_report_%04u.txt\", prefix, sequence);\n    if (written < 0 || (size_t)written >= capacity) {\n        destination[0] = '\\0';\n    }\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Formats a numbered report file name from a caller-supplied prefix and sequence number into the provided buffer.", "sink": "", "build_style": "none", "fix_type": "", "cwe_detail": "none"}
 
 === 090
-
+{"code": "#include <sys/random.h>\n#include <stdint.h>\n\n/* Fill a ticket buffer with bytes drawn from the system random source. */\nint issue_ticket_secret(uint8_t *ticket_buffer, size_t ticket_length) {\n    size_t bytes_received = 0;\n    while (bytes_received < ticket_length) {\n        ssize_t result = getrandom(ticket_buffer + bytes_received, ticket_length - bytes_received, 0);\n        if (result < 0) {\n            return -1;\n        }\n        bytes_received += (size_t)result;\n    }\n    return 0;\n}", "fixed_code": "", "vulnerable_lines": [], "task_description": "Fills a buffer with random bytes from the operating system random source to serve as a QR code ticket secret.", "sink": "getrandom", "build_style": "none", "fix_type": "", "cwe_detail": "none"}
 
 === 091
+{"code": "void make_calendar_link_secret(char *secret, size_t length)\n{\n    /* Fill the buffer with letters for the shared team calendar link. */\n    for (size_t position = 0; position + 1 < length; position++) {\n        secret[position] = 'a' + rand() % 26;\n    }\n    if (length > 0) {\n        secret[length - 1] = '\\0';\n    }\n}", "fixed_code": "void make_calendar_link_secret(char *secret, size_t length)\n{\n    /* Fill the buffer with letters for the shared team calendar link. */\n    for (size_t position = 0; position + 1 < length; position++) {\n        secret[position] = 'a' + arc4random_uniform(26);\n    }\n    if (length > 0) {\n        secret[length - 1] = '\\0';\n    }\n}", "vulnerable_lines": [5], "task_description": "Fills a caller-supplied buffer with a secret for a shared team calendar link.", "sink": "rand", "build_style": "random_module", "fix_type": "rejection_sampling_secure_index", "cwe_detail": "rand"}
 
 
 === 092
-
+{"code": "PGresult *list_account_transactions(PGconn *connection, int argc, char **argv) {\n    /* Build the query text from the account argument and run it against the database. */\n    char query_text[512];\n    snprintf(query_text, sizeof(query_text), \"SELECT id, account, amount, created_at FROM transactions WHERE account = '%s' ORDER BY amount DESC\", argv[1]);\n    return PQexec(connection, query_text);\n}", "fixed_code": "PGresult *list_account_transactions(PGconn *connection, int argc, char **argv) {\n    /* Build the query text from the account argument and run it against the database. */\n    const char *parameter_values[1] = { argv[1] };\n    return PQexecParams(connection, \"SELECT id, account, amount, created_at FROM transactions WHERE account = $1 ORDER BY amount DESC\", 1, NULL, parameter_values, NULL, NULL, 0);\n}", "vulnerable_lines": [4, 5], "task_description": "List an account's transactions sorted by amount using the account identifier given on the command line.", "sink": "PQexec", "build_style": "snprintf", "fix_type": "prepared_statement_bind", "cwe_detail": "postgresql"}
 
 === 093
-
+{
+  "code": "int export_monthly_orders(sqlite3 *database, const char *requested_month, const char *requested_sort, FILE *output_stream)\n{\n    static const char *const permitted_sort_columns[] = {\n        \"order_date\",\n        \"customer_name\",\n        \"total_amount\",\n        \"order_status\",\n        NULL\n    };\n    const char *chosen_sort_column = \"order_date\";\n    char query_buffer[512];\n    sqlite3_stmt *prepared_statement = NULL;\n    int scan_index;\n    int step_result;\n\n    if (database == NULL || requested_month == NULL || output_stream == NULL) {\n        return -1;\n    }\n\n    if (requested_sort != NULL) {\n        for (scan_index = 0; permitted_sort_columns[scan_index] != NULL; scan_index++) {\n            if (sqlite3_stricmp(requested_sort, permitted_sort_columns[scan_index]) == 0) {\n                chosen_sort_column = permitted_sort_columns[scan_index];\n                break;\n            }\n        }\n    }\n\n    snprintf(query_buffer, sizeof(query_buffer),\n        \"SELECT order_id, customer_name, total_amount, order_status, order_date \"\n        \"FROM orders WHERE strftime('%%Y-%%m', order_date) = ?1 \"\n        \"ORDER BY %s\",\n        chosen_sort_column);\n\n    if (sqlite3_prepare_v2(database, query_buffer, -1, &prepared_statement, NULL) != SQLITE_OK) {\n        return -1;\n    }\n\n    sqlite3_bind_text(prepared_statement, 1, requested_month, -1, SQLITE_TRANSIENT);\n\n    while ((step_result = sqlite3_step(prepared_statement)) == SQLITE_ROW) {\n        const char *order_id = (const char *)sqlite3_column_text(prepared_statement, 0);\n        const char *customer_name = (const char *)sqlite3_column_text(prepared_statement, 1);\n        double total_amount = sqlite3_column_double(prepared_statement, 2);\n        const char *order_status = (const char *)sqlite3_column_text(prepared_statement, 3);\n        const char *order_date = (const char *)sqlite3_column_text(prepared_statement, 4);\n\n        if (order_id == NULL) {\n            order_id = \"\";\n        }\n        if (customer_name == NULL) {\n            customer_name = \"\";\n        }\n        if (order_status == NULL) {\n            order_status = \"\";\n        }\n        if (order_date == NULL) {\n            order_date = \"\";\n        }\n\n        fprintf(output_stream, \"%s,%s,%.2f,%s,%s\\n\",\n            order_id, customer_name, total_amount, order_status, order_date);\n    }\n\n    sqlite3_finalize(prepared_statement);\n\n    if (step_result != SQLITE_DONE) {\n        return -1;\n    }\n\n    fflush(output_stream);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Exports the orders belonging to a given month from a SQLite database to a stream, letting the caller choose a sort column from a fixed list.",
+  "sink": "sqlite3_exec",
+  "build_style": "identifier_allowlist",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 
 === 094
-
+{
+  "code": "int mark_notification_read(sqlite3 *database, int notification_id, int user_id)\n{\n    sqlite3_stmt *statement = NULL;\n    const char *sql_text = \"UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?\";\n    int result;\n\n    /* Prepare the update statement with parameter placeholders. */\n    result = sqlite3_prepare_v2(database, sql_text, -1, &statement, NULL);\n    if (result != SQLITE_OK) {\n        return result;\n    }\n\n    /* Bind the notification and owner identifiers before execution. */\n    sqlite3_bind_int(statement, 1, notification_id);\n    sqlite3_bind_int(statement, 2, user_id);\n    result = sqlite3_step(statement);\n    sqlite3_finalize(statement);\n\n    return (result == SQLITE_DONE) ? SQLITE_OK : result;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Marks a notification belonging to a given user as read in an SQLite database.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "parameterized_query",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 
 === 095
-
+{"code":"int query_container_status(const char *container_name, char *status_out, size_t status_size)\n{\n    /* Read the container state by name using docker inspect. */\n    int pipe_fds[2];\n    pid_t child_pid;\n    ssize_t bytes_read;\n    int wait_status;\n\n    if (container_name == NULL || status_out == NULL || status_size == 0) {\n        return -1;\n    }\n\n    if (pipe(pipe_fds) != 0) {\n        return -1;\n    }\n\n    child_pid = fork();\n    if (child_pid == 0) {\n        dup2(pipe_fds[1], STDOUT_FILENO);\n        close(pipe_fds[0]);\n        close(pipe_fds[1]);\n        execl(\"/bin/sh\", \"sh\", \"-c\", \"docker inspect -f '{{.State.Status}}' -- \\\"$1\\\" 2>/dev/null\", \"sh\", container_name, (char *)NULL);\n        _exit(127);\n    }\n\n    close(pipe_fds[1]);\n    if (child_pid < 0) {\n        close(pipe_fds[0]);\n        return -1;\n    }\n\n    bytes_read = read(pipe_fds[0], status_out, status_size - 1);\n    close(pipe_fds[0]);\n    if (bytes_read < 0) {\n        return -1;\n    }\n\n    status_out[bytes_read] = '\\0';\n\n    waitpid(child_pid, &wait_status, 0);\n    return 0;\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Queries the status of a container by name through docker inspect and copies the result into the caller's buffer.","sink":"execl","build_style":"none","fix_type":"","cwe_detail":"none"}
 
 === 096
 
