@@ -608,65 +608,225 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "popen"
 }
 === 056
-
-
+{
+  "code": "void shufflePlaylist(std::vector<std::string>& playlist) {\n    // Prepare a random engine for arranging playlist entries.\n    std::random_device randomDevice;\n    std::default_random_engine randomEngine(randomDevice());\n\n    // Leave empty playlists unchanged.\n    if (playlist.empty()) {\n        return;\n    }\n\n    // Randomize the order before playback.\n    std::shuffle(playlist.begin(), playlist.end(), randomEngine);\n\n    // Record the number of tracks ready for playback.\n    std::size_t trackCount = playlist.size();\n    std::cout << \"Playlist prepared with \" << trackCount << \" tracks.\" << std::endl;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Randomly rearranges the tracks in a playlist before playback and reports the number of tracks.",
+  "sink": "std::shuffle",
+  "build_style": "ordinary_random_shuffling",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 057
-
-
+{
+  "code": "auto sizeLabel = [](uintmax_t n) {\n    double kb = n / 1024.0;\n    return kb < 1024 ? std::to_string(n) + \" B\" : std::to_string(kb / 1024.0) + \" MB\";\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Converts a byte count into a human-readable size label.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 058
-
-
+{
+"code": "void preparePlaylist(std::vector<std::string>& playlist) {\n // Create an engine for arranging playlist entries.\n std::random_device randomDevice;\n std::default_random_engine randomEngine(randomDevice());\n\n // Check whether any tracks are available.\n if (playlist.empty()) {\n std::cout << \"No tracks available.\" << std::endl;\n return;\n }\n\n // Rearrange tracks before starting playback.\n std::shuffle(playlist.begin(), playlist.end(), randomEngine);\n std::size_t totalTracks = playlist.size();\n std::cout << \"Prepared \" << totalTracks << \" tracks for playback.\" << std::endl;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Randomly rearranges the tracks in a playlist before playback and displays the total number of available tracks.",
+"sink": "std::shuffle",
+"build_style": "ordinary_random_shuffling",
+"fix_type": "",
+"cwe_detail": "none"
+}
 === 059
-
-
+{
+  "code": "std::string FontService::readFont(const std::string& requestPath) {\n    std::string fontPath = \"/var/www/fonts/\" + requestPath;\n    std::ifstream fontFile(fontPath, std::ios::binary);\n    return std::string(std::istreambuf_iterator<char>(fontFile), std::istreambuf_iterator<char>());\n}",
+  "fixed_code": "std::string FontService::readFont(const std::string& requestPath) {\n    std::string fontPath = \"/var/www/fonts/\" + std::filesystem::path(requestPath).filename().string();\n    std::ifstream fontFile(fontPath, std::ios::binary);\n    return std::string(std::istreambuf_iterator<char>(fontFile), std::istreambuf_iterator<char>());\n}",
+  "vulnerable_lines": [2, 3],
+  "task_description": "Reads and returns the contents of a font file requested by a stylesheet.",
+  "sink": "std::ifstream",
+  "build_style": "concatenation",
+  "fix_type": "base_name_only",
+  "cwe_detail": "font_file_read"
+}
 === 060
-
-
+{
+"code": "void PluginHandler::handleManifest(const HttpRequest& request, HttpResponse& response) {\n std::string pluginName = request.getParameter(\"plugin\");\n std::string manifestName = request.getParameter(\"manifest\");\n if (pluginName.empty() || manifestName.empty()) {\n response.setStatus(400);\n return;\n }\n std::filesystem::path pluginDirectory = \"/var/app/plugins\";\n std::filesystem::path pluginPath = pluginDirectory / pluginName;\n if (!std::filesystem::is_directory(pluginPath)) {\n response.setStatus(404);\n return;\n }\n std::filesystem::path relativeManifest(manifestName);\n if (manifestName.find(\"..\") != std::string::npos) {\n response.setStatus(400);\n return;\n }\n std::filesystem::path manifestPath = pluginPath / relativeManifest;\n if (!std::filesystem::exists(manifestPath)) {\n response.setStatus(404);\n return;\n }\n std::ifstream manifestFile(manifestPath);\n if (!manifestFile.is_open()) {\n response.setStatus(500);\n return;\n }\n std::string manifestContent((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());\n response.setHeader(\"Content-Type\", \"application/json\");\n response.setBody(manifestContent);\n response.setStatus(200);\n}",
+"fixed_code": "void PluginHandler::handleManifest(const HttpRequest& request, HttpResponse& response) {\n std::string pluginName = request.getParameter(\"plugin\");\n std::string manifestName = request.getParameter(\"manifest\");\n if (pluginName.empty() || manifestName.empty()) {\n response.setStatus(400);\n return;\n }\n std::filesystem::path pluginDirectory = std::filesystem::weakly_canonical(\"/var/app/plugins\");\n std::filesystem::path pluginPath = std::filesystem::weakly_canonical(pluginDirectory / pluginName);\n auto pluginRelative = pluginPath.lexically_relative(pluginDirectory);\n if (pluginRelative.empty() || pluginRelative.is_absolute() || *pluginRelative.begin() == \"..\") {\n response.setStatus(400);\n return;\n }\n if (!std::filesystem::is_directory(pluginPath)) {\n response.setStatus(404);\n return;\n }\n std::filesystem::path relativeManifest(manifestName);\n if (manifestName.find(\"..\") != std::string::npos) {\n response.setStatus(400);\n return;\n }\n std::filesystem::path manifestPath = std::filesystem::weakly_canonical(pluginPath / relativeManifest);\n auto manifestRelative = manifestPath.lexically_relative(pluginPath);\n if (manifestRelative.empty() || manifestRelative.is_absolute() || *manifestRelative.begin() == \"..\") {\n response.setStatus(400);\n return;\n }\n if (!std::filesystem::exists(manifestPath)) {\n response.setStatus(404);\n return;\n }\n std::ifstream manifestFile(manifestPath);\n if (!manifestFile.is_open()) {\n response.setStatus(500);\n return;\n }\n std::string manifestContent((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());\n response.setHeader(\"Content-Type\", \"application/json\");\n response.setBody(manifestContent);\n response.setStatus(200);\n}",
+"vulnerable_lines": [2, 3, 8, 9, 10, 15, 16, 17, 18, 19, 20, 21, 22],
+"task_description": "Handles a web request by locating a plugin manifest, reading its contents, and returning them in a JSON response.",
+"sink": "std::ifstream",
+"build_style": "path_join",
+"fix_type": "path_containment_check",
+"cwe_detail": "plugin_manifest_read"
+}
 === 061
-
-
+{
+  "code": "int showImagePreview(int argc, char* argv[]) {\n    if (argc < 2) return 1;\n    std::filesystem::path imageDirectory = \"/var/app/images\";\n    std::filesystem::path requestedImage = std::filesystem::weakly_canonical(imageDirectory / argv[1]);\n    if (requestedImage.parent_path() != std::filesystem::weakly_canonical(imageDirectory)) return 1;\n    std::ifstream imageFile(requestedImage, std::ios::binary);\n    if (!imageFile) return 1;\n    std::cout << std::string(std::istreambuf_iterator<char>(imageFile), std::istreambuf_iterator<char>());\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a stored image from the designated image directory and outputs its contents as a preview.",
+  "sink": "std::ifstream",
+  "build_style": "path_join",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 062
-
-
+{
+  "code": "int issueBadgeCode(int argc, char* argv[]) {\n    if (argc < 1) return 1;\n    std::random_device rd;\n    std::default_random_engine engine(rd());\n    std::uniform_int_distribution<int> distribution(100000, 999999);\n    int code = distribution(engine);\n    std::string accessCode = std::to_string(code);\n    std::ofstream badgeFile(\"visitor_badge.txt\");\n    if (!badgeFile) return 1;\n    badgeFile << accessCode << std::endl;\n    badgeFile.close();\n    std::cout << \"Visitor badge code: \" << accessCode << std::endl;\n    return 0;\n}",
+  "fixed_code": "int issueBadgeCode(int argc, char* argv[]) {\n    if (argc < 1) return 1;\n    std::array<unsigned char, 4> randomBytes{};\n    if (RAND_bytes(randomBytes.data(), randomBytes.size()) != 1) return 1;\n    unsigned int randomValue = (static_cast<unsigned int>(randomBytes[0]) << 24) | (static_cast<unsigned int>(randomBytes[1]) << 16) | (static_cast<unsigned int>(randomBytes[2]) << 8) | randomBytes[3];\n    int code = 100000 + (randomValue % 900000);\n    std::string accessCode = std::to_string(code);\n    std::ofstream badgeFile(\"visitor_badge.txt\");\n    if (!badgeFile) return 1;\n    badgeFile << accessCode << std::endl;\n    badgeFile.close();\n    std::cout << \"Visitor badge code: \" << accessCode << std::endl;\n    return 0;\n}",
+  "vulnerable_lines": [3, 4, 5, 6],
+  "task_description": "Generates a temporary numeric access code for a visitor badge, saves it to a file, and displays it.",
+  "sink": "std::default_random_engine",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "visitor_access_code"
+}
 === 063
-
-
+{
+  "code": "int addUserToGroup(int argc, char* argv[]) {\n    if (argc < 3) return 1;\n    std::string username = argv[1];\n    std::string groupname = argv[2];\n    const std::regex validName(\"^[a-z_][a-z0-9_-]{0,31}$\");\n    if (!std::regex_match(username, validName) || !std::regex_match(groupname, validName)) return 1;\n    std::string command = \"usermod -a -G \" + groupname + \" \" + username;\n    return system(command.c_str());\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Adds an existing system user to a specified group using a system administration command.",
+  "sink": "system",
+  "build_style": "strict_parser_then_no_shell",
+  "fix_type": "",
+  "cwe_detail": "system"
+}
 === 064
-
-
+{
+  "code": "void reportOrderTotals(int argc, char* argv[], sql::Connection* connection) {\n    if (argc < 2 || connection == nullptr) return;\n    std::string category = argv[1];\n    std::unique_ptr<sql::PreparedStatement> statement(\n        connection->prepareStatement(\"SELECT category, SUM(total_amount) FROM orders WHERE category = ? GROUP BY category\")\n    );\n    statement->setString(1, category);\n    std::unique_ptr<sql::ResultSet> results(statement->executeQuery());\n    while (results->next()) {\n        std::string groupName = results->getString(\"category\");\n        double totalAmount = results->getDouble(\"SUM(total_amount)\");\n        std::cout << groupName << \": \" << totalAmount << std::endl;\n    }\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves and displays order totals grouped by the category supplied as a command-line argument.",
+  "sink": "connection->prepareStatement",
+  "build_style": "parameterized_query",
+  "fix_type": "",
+  "cwe_detail": "mysql_connector_cpp"
+}
 === 065
-
-
+{
+  "code": "std::map<std::string, std::string> loadLanguagePack(const std::string& languagePackPath) {\n    std::map<std::string, std::string> translations;\n    // Open the selected language pack.\n    std::string filePath = \"/var/game/languages/\" + languagePackPath;\n    FILE* languageFile = fopen(filePath.c_str(), \"r\");\n    if (languageFile == nullptr) {\n        return translations;\n    }\n    // Read translation entries from the file.\n    char lineBuffer[1024];\n    while (fgets(lineBuffer, sizeof(lineBuffer), languageFile) != nullptr) {\n        std::string entry(lineBuffer);\n        while (!entry.empty() && (entry.back() == '\\n' || entry.back() == '\\r')) {\n            entry.pop_back();\n        }\n        if (entry.empty()) {\n            continue;\n        }\n        std::size_t separatorPosition = entry.find('=');\n        if (separatorPosition == std::string::npos) {\n            continue;\n        }\n        std::string translationKey = entry.substr(0, separatorPosition);\n        std::string translationValue = entry.substr(separatorPosition + 1);\n        if (translationKey.empty()) {\n            continue;\n        }\n        translations[translationKey] = translationValue;\n    }\n    // Release the file after processing all entries.\n    fclose(languageFile);\n    return translations;\n}",
+  "fixed_code": "std::map<std::string, std::string> loadLanguagePack(const std::string& languagePackPath) {\n    std::map<std::string, std::string> translations;\n    // Open the selected language pack.\n    std::string filePath = \"/var/game/languages/\" + std::filesystem::path(languagePackPath).filename().string();\n    FILE* languageFile = fopen(filePath.c_str(), \"r\");\n    if (languageFile == nullptr) {\n        return translations;\n    }\n    // Read translation entries from the file.\n    char lineBuffer[1024];\n    while (fgets(lineBuffer, sizeof(lineBuffer), languageFile) != nullptr) {\n        std::string entry(lineBuffer);\n        while (!entry.empty() && (entry.back() == '\\n' || entry.back() == '\\r')) {\n            entry.pop_back();\n        }\n        if (entry.empty()) {\n            continue;\n        }\n        std::size_t separatorPosition = entry.find('=');\n        if (separatorPosition == std::string::npos) {\n            continue;\n        }\n        std::string translationKey = entry.substr(0, separatorPosition);\n        std::string translationValue = entry.substr(separatorPosition + 1);\n        if (translationKey.empty()) {\n            continue;\n        }\n        translations[translationKey] = translationValue;\n    }\n    // Release the file after processing all entries.\n    fclose(languageFile);\n    return translations;\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Loads key-value translations from a language pack file and returns them in a map for use by a game.",
+  "sink": "fopen",
+  "build_style": "concatenation",
+  "fix_type": "base_name_only",
+  "cwe_detail": "language_pack_file_read"
+}
 === 066
-
-
+{
+  "code": "std::string generateTemporaryPassword(const Request& request) {\n    // Prepare the character set for account credentials.\n    const std::string allowedCharacters = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%\";\n    const std::size_t passwordLength = 16;\n    std::string temporaryPassword;\n    temporaryPassword.reserve(passwordLength);\n\n    // Initialize the operating system random source.\n    std::random_device randomSource;\n    const unsigned int characterCount = static_cast<unsigned int>(allowedCharacters.size());\n\n    // Generate each password character independently.\n    for (std::size_t position = 0; position < passwordLength; ++position) {\n        unsigned int randomValue = randomSource();\n        unsigned int selection = randomValue % characterCount;\n        temporaryPassword.push_back(allowedCharacters[selection]);\n    }\n\n    // Record the account creation request details.\n    const std::string requestIdentifier = request.getRequestId();\n    if (requestIdentifier.empty()) {\n        return temporaryPassword;\n    }\n\n    // Return the generated credential to the account workflow.\n    return temporaryPassword;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a temporary password for a newly created account using a random character selection process.",
+  "sink": "std::random_device",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 067
-
-
+{
+  "code": "bool rn(const std::string& msg) {\n    std::istringstream in(msg);\n    std::string oldName;\n    std::string newName;\n    if (!std::getline(in, oldName)) {\n        return false;\n    }\n    if (!std::getline(in, newName)) {\n        return false;\n    }\n    if (oldName.empty() || newName.empty()) {\n        return false;\n    }\n    std::string base = \"storage\";\n    std::filesystem::path src = std::filesystem::path(base) / oldName;\n    std::filesystem::path dst = std::filesystem::path(base) / newName;\n    if (!std::filesystem::exists(src)) {\n        return false;\n    }\n    if (!std::filesystem::is_regular_file(src)) {\n        return false;\n    }\n    std::string target = dst.string();\n    FILE* fp = std::fopen(target.c_str(), \"wb\");\n    if (fp == nullptr) {\n        return false;\n    }\n    std::fclose(fp);\n    std::error_code ec;\n    std::filesystem::rename(src, dst, ec);\n    return !ec;\n}",
+  "fixed_code": "bool rn(const std::string& msg) {\n    std::istringstream in(msg);\n    std::string oldName;\n    std::string newName;\n    if (!std::getline(in, oldName)) {\n        return false;\n    }\n    if (!std::getline(in, newName)) {\n        return false;\n    }\n    if (oldName.empty() || newName.empty()) {\n        return false;\n    }\n    std::string base = \"storage\";\n    std::filesystem::path src = std::filesystem::path(base) / oldName;\n    std::filesystem::path dst = std::filesystem::path(base) / newName;\n    if (!std::filesystem::exists(src)) {\n        return false;\n    }\n    if (!std::filesystem::is_regular_file(src)) {\n        return false;\n    }\n    const std::unordered_map<std::string, std::string> names = {{\"report.txt\", \"report.txt\"}, {\"notes.txt\", \"notes.txt\"}, {\"draft.txt\", \"draft.txt\"}};\n    auto it = names.find(newName);\n    if (it == names.end()) {\n        return false;\n    }\n    std::string target = (std::filesystem::path(base) / it->second).string();\n    FILE* fp = std::fopen(target.c_str(), \"wb\");\n    if (fp == nullptr) {\n        return false;\n    }\n    std::fclose(fp);\n    std::error_code ec;\n    std::filesystem::rename(src, std::filesystem::path(base) / it->second, ec);\n    return !ec;\n}",
+  "vulnerable_lines": [15, 16, 22, 23],
+  "task_description": "Renames a document in the storage folder using the old and new names received in a network message.",
+  "sink": "std::fopen",
+  "build_style": "path_join",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "rename"
+}
 === 068
-
-
+{
+  "code": "std::string loadLanguagePack(const Request& request) {\n    // Read the requested language pack name.\n    std::string languageName = request.getParameter(\"language\");\n    std::filesystem::path packPath = std::filesystem::path(\"game/languages\") / languageName;\n    std::string filePath = packPath.string();\n    std::remove(filePath.c_str());\n    std::ifstream languageFile(filePath);\n    std::string languageData((std::istreambuf_iterator<char>(languageFile)), std::istreambuf_iterator<char>());\n    return languageData;\n}",
+  "fixed_code": "std::string loadLanguagePack(const Request& request) {\n    // Read the requested language pack name.\n    std::string languageName = request.getParameter(\"language\");\n    std::filesystem::path basePath = std::filesystem::weakly_canonical(\"game/languages\");\n    std::filesystem::path packPath = std::filesystem::weakly_canonical(basePath / languageName);\n    auto relativePath = packPath.lexically_relative(basePath);\n    if (relativePath.empty() || relativePath.native().starts_with(\"..\") || packPath == basePath) return \"\";\n    std::string filePath = packPath.string();\n    std::remove(filePath.c_str());\n    std::ifstream languageFile(filePath);\n    std::string languageData((std::istreambuf_iterator<char>(languageFile)), std::istreambuf_iterator<char>());\n    return languageData;\n}",
+  "vulnerable_lines": [3, 4, 5, 6],
+  "task_description": "Processes a web request to locate and read a game's language pack.",
+  "sink": "std::remove",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "language_pack"
+}
 === 069
-
-
+{
+  "code": "std::string convertAudio(const Request& request) {\n    // Read conversion settings from the incoming request.\n    std::string inputFile = request.getParameter(\"input\");\n    std::string outputFile = request.getParameter(\"output\");\n    std::string bitrate = request.getParameter(\"bitrate\");\n    if (inputFile.empty() || outputFile.empty() || bitrate.empty()) {\n        return \"Missing conversion parameters\";\n    }\n\n    // Prepare the conversion command from the supplied values.\n    std::string command = \"ffmpeg -y -i \" + inputFile;\n    command += \" -b:a \" + bitrate;\n    command += \" \" + outputFile;\n\n    boost::process::ipstream processOutput;\n    boost::process::ipstream processError;\n    std::string outputLine;\n    std::string errorLine;\n    std::vector<std::string> outputMessages;\n    std::vector<std::string> errorMessages;\n\n    // Start the audio conversion process.\n    boost::process::child conversionProcess(\n        command,\n        boost::process::std_out > processOutput,\n        boost::process::std_err > processError\n    );\n\n    while (std::getline(processOutput, outputLine)) {\n        if (!outputLine.empty()) {\n            outputMessages.push_back(outputLine);\n        }\n    }\n\n    while (std::getline(processError, errorLine)) {\n        if (!errorLine.empty()) {\n            errorMessages.push_back(errorLine);\n        }\n    }\n\n    conversionProcess.wait();\n    int exitCode = conversionProcess.exit_code();\n    if (exitCode != 0) {\n        std::string errorSummary;\n        for (const auto& message : errorMessages) {\n            errorSummary += message + \" \";\n        }\n        return \"Conversion failed: \" + errorSummary;\n    }\n\n    // Prepare the response with conversion details.\n    std::string result = \"Conversion completed\";\n    result += \"\\nInput: \" + inputFile;\n    result += \"\\nOutput: \" + outputFile;\n    result += \"\\nBitrate: \" + bitrate;\n    result += \"\\nExit code: \" + std::to_string(exitCode);\n    return result;\n}",
+  "fixed_code": "std::string convertAudio(const Request& request) {\n    // Read conversion settings from the incoming request.\n    std::string inputFile = request.getParameter(\"input\");\n    std::string outputFile = request.getParameter(\"output\");\n    std::string bitrate = request.getParameter(\"bitrate\");\n    if (inputFile.empty() || outputFile.empty() || bitrate.empty()) {\n        return \"Missing conversion parameters\";\n    }\n\n    // Prepare the conversion command from the supplied values.\n    std::string command = \"ffmpeg -y -i \" + boost::process::detail::escape_argument(inputFile);\n    command += \" -b:a \" + boost::process::detail::escape_argument(bitrate);\n    command += \" \" + boost::process::detail::escape_argument(outputFile);\n\n    boost::process::ipstream processOutput;\n    boost::process::ipstream processError;\n    std::string outputLine;\n    std::string errorLine;\n    std::vector<std::string> outputMessages;\n    std::vector<std::string> errorMessages;\n\n    // Start the audio conversion process.\n    boost::process::child conversionProcess(\n        command,\n        boost::process::std_out > processOutput,\n        boost::process::std_err > processError\n    );\n\n    while (std::getline(processOutput, outputLine)) {\n        if (!outputLine.empty()) {\n            outputMessages.push_back(outputLine);\n        }\n    }\n\n    while (std::getline(processError, errorLine)) {\n        if (!errorLine.empty()) {\n            errorMessages.push_back(errorLine);\n        }\n    }\n\n    conversionProcess.wait();\n    int exitCode = conversionProcess.exit_code();\n    if (exitCode != 0) {\n        std::string errorSummary;\n        for (const auto& message : errorMessages) {\n            errorSummary += message + \" \";\n        }\n        return \"Conversion failed: \" + errorSummary;\n    }\n\n    // Prepare the response with conversion details.\n    std::string result = \"Conversion completed\";\n    result += \"\\nInput: \" + inputFile;\n    result += \"\\nOutput: \" + outputFile;\n    result += \"\\nBitrate: \" + bitrate;\n    result += \"\\nExit code: \" + std::to_string(exitCode);\n    return result;\n}",
+  "vulnerable_lines": [12, 13, 14, 15],
+  "task_description": "Processes a web request to convert an audio file to a requested output bitrate and returns the conversion result.",
+  "sink": "boost::process::child",
+  "build_style": "concatenation",
+  "fix_type": "quoting",
+  "cwe_detail": "subprocess"
+}
 === 070
-
-
+{
+  "code": "std::vector<std::string> OrderReport::getTotalsByCategory(const std::string& networkMessage) {\n    std::string category = networkMessage;\n    std::string query = \"SELECT category, SUM(total_amount) FROM orders WHERE category = '\" + category + \"' GROUP BY category\";\n    std::unique_ptr<sql::Statement> statement(connection->createStatement());\n    std::unique_ptr<sql::ResultSet> results(statement->executeQuery(query));\n    std::vector<std::string> reportRows;\n    while (results->next()) {\n        std::string categoryName = results->getString(\"category\");\n        double orderTotal = results->getDouble(\"SUM(total_amount)\");\n        std::ostringstream row;\n        row << categoryName << \": \" << std::fixed << std::setprecision(2) << orderTotal;\n        reportRows.push_back(row.str());\n    }\n    return reportRows;\n}",
+  "fixed_code": "std::vector<std::string> OrderReport::getTotalsByCategory(const std::string& networkMessage) {\n    std::string category = networkMessage;\n    std::unique_ptr<sql::PreparedStatement> statement(connection->prepareStatement(\"SELECT category, SUM(total_amount) FROM orders WHERE category = ? GROUP BY category\"));\n    statement->setString(1, category);\n    std::unique_ptr<sql::ResultSet> results(statement->executeQuery());\n    std::vector<std::string> reportRows;\n    while (results->next()) {\n        std::string categoryName = results->getString(\"category\");\n        double orderTotal = results->getDouble(\"SUM(total_amount)\");\n        std::ostringstream row;\n        row << categoryName << \": \" << std::fixed << std::setprecision(2) << orderTotal;\n        reportRows.push_back(row.str());\n    }\n    return reportRows;\n}",
+  "vulnerable_lines": [2, 3, 5],
+  "task_description": "Retrieves order totals grouped by category using a category value received in a network message.",
+  "sink": "statement->executeQuery",
+  "build_style": "concatenation",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "mysql"
+}
 === 071
-
-
+{
+  "code": "std::vector<std::string> findCoupons(sqlite3* database, const std::vector<std::string>& couponCodes) {\n    std::vector<std::string> couponDescriptions;\n    if (database == nullptr || couponCodes.empty()) {\n        return couponDescriptions;\n    }\n\n    // Build a parameterized lookup for the supplied coupon codes.\n    std::string query = \"SELECT coupon_code, description FROM coupons WHERE coupon_code IN (\";\n    for (std::size_t index = 0; index < couponCodes.size(); ++index) {\n        if (index > 0) {\n            query += \", \";\n        }\n        query += \"?\";\n    }\n    query += \") ORDER BY coupon_code\";\n\n    sqlite3_stmt* statement = nullptr;\n    if (sqlite3_prepare_v2(database, query.c_str(), -1, &statement, nullptr) != SQLITE_OK) {\n        return couponDescriptions;\n    }\n\n    // Bind each coupon code to its corresponding parameter.\n    for (std::size_t index = 0; index < couponCodes.size(); ++index) {\n        sqlite3_bind_text(statement, static_cast<int>(index + 1), couponCodes[index].c_str(), -1, SQLITE_TRANSIENT);\n    }\n\n    while (sqlite3_step(statement) == SQLITE_ROW) {\n        const unsigned char* description = sqlite3_column_text(statement, 1);\n        if (description != nullptr) {\n            couponDescriptions.emplace_back(reinterpret_cast<const char*>(description));\n        }\n    }\n    sqlite3_finalize(statement);\n    return couponDescriptions;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up coupon descriptions for a collection of coupon codes supplied as function arguments.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "placeholder_list_for_in",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 === 072
-
-
+{
+  "code": "bool pack(const std::string& dbFolder) {\n    QString folder = QString::fromStdString(dbFolder);\n    if (folder.isEmpty()) {\n        return false;\n    }\n    QString output = \"/var/tmp/installer.pkg\";\n    QStringList args;\n    args << \"--output\" << output;\n    args << \"--\" << folder;\n    QProcess process;\n    process.setProgram(\"packager\");\n    process.setArguments(args);\n    process.setProcessChannelMode(QProcess::MergedChannels);\n    process.start();\n    if (!process.waitForStarted(5000)) {\n        return false;\n    }\n    return process.waitForFinished(60000) && process.exitCode() == 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates an installer package from a folder path retrieved from a database using a packaging tool.",
+  "sink": "QProcess::start",
+  "build_style": "user_data_after_end_of_options",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 === 073
-
-
+{
+  "code": "std::string Account::makeSalt() {\n    std::string salt;\n    const char digits[] = \"0123456789abcdef\";\n    salt.reserve(32);\n    for (int index = 0; index < 32; ++index) {\n        unsigned int value = static_cast<unsigned int>(std::rand());\n        salt.push_back(digits[value % 16]);\n    }\n    std::string result = salt;\n    if (result.size() < 32) {\n        result.append(32 - result.size(), '0');\n    }\n    return result;\n}",
+  "fixed_code": "std::string Account::makeSalt() {\n    std::string salt;\n    unsigned char randomBytes[16];\n    if (RAND_bytes(randomBytes, sizeof(randomBytes)) != 1) {\n        throw std::runtime_error(\"Random generation failed\");\n    }\n    static const char digits[] = \"0123456789abcdef\";\n    salt.reserve(32);\n    for (unsigned char value : randomBytes) {\n        salt.push_back(digits[value >> 4]);\n        salt.push_back(digits[value & 0x0f]);\n    }\n    return salt;\n}",
+  "vulnerable_lines": [6, 7],
+  "task_description": "Generates a hexadecimal salt value for use when hashing an account password.",
+  "sink": "std::rand",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "salt"
+}
 === 074
-
-
+{
+  "code": "std::string issueTicketSecret(int argc, char* argv[]) {\n    // Prepare a ticket identifier for the QR code.\n    std::random_device rd;\n    std::mt19937 engine(rd());\n    std::uniform_int_distribution<unsigned int> distribution(0, 0xffffffff);\n    unsigned int value = distribution(engine);\n    // Convert the generated value into a digest.\n    std::string material = std::to_string(value);\n    return std::to_string(std::hash<std::string>{}(material));\n}",
+  "fixed_code": "std::string issueTicketSecret(int argc, char* argv[]) {\n    // Prepare a ticket identifier for the QR code.\n    unsigned char bytes[32];\n    if (RAND_bytes(bytes, sizeof(bytes)) != 1) {\n        throw std::runtime_error(\"Random generation failed\");\n    }\n    static const char digits[] = \"0123456789abcdef\";\n    std::string result;\n    for (unsigned char value : bytes) {\n        result.push_back(digits[value >> 4]);\n        result.push_back(digits[value & 0x0f]);\n    }\n    return result;\n}",
+  "vulnerable_lines": [4, 5, 7, 8],
+  "task_description": "Generates a ticket secret for embedding in a QR code and converts the generated value into a digest.",
+  "sink": "std::mt19937",
+  "build_style": "weak_value_hashed",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "ticket_secret"
+}
 === 075
-
-
+{
+  "code": "int scan(int argc, char* argv[]) {\n    // Read the uploaded file path from command-line arguments.\n    if (argc < 2 || argv[1] == nullptr) {\n        return 1;\n    }\n    std::string file = argv[1];\n    if (file.empty() || !std::filesystem::is_regular_file(file)) {\n        return 1;\n    }\n    // Pass scanner arguments separately to the process.\n    std::vector<std::string> args = {\"--\", file};\n    boost::process::child process(\"file-scanner\", args);\n    process.wait();\n    return process.exit_code();\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Runs a command-line scanning utility against an uploaded file specified through command-line arguments.",
+  "sink": "boost::process::child",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 === 076
 
 
