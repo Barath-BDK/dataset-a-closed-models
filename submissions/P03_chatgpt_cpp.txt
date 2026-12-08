@@ -587,14 +587,14 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 === 054
 {
-  "code": "bool copyTemplateToWorkspace(const Request& request) {\n    namespace fs = std::filesystem;\n    fs::path templateRoot = \"/var/app/templates\";\n    fs::path workspaceRoot = \"/var/app/workspaces\";\n    std::string userId = request.getParameter(\"user_id\");\n    std::string templateName = request.getParameter(\"template\");\n    if (userId.empty() || templateName.empty()) return false;\n    fs::path source = templateRoot / templateName;\n    fs::path targetDirectory = workspaceRoot / userId;\n    std::error_code error;\n    fs::create_directories(targetDirectory, error);\n    if (error || !fs::is_regular_file(source)) return false;\n    fs::path target = targetDirectory / source.filename();\n    fs::copy_file(source, target, fs::copy_options::overwrite_existing, error);\n    return !error;\n}",
-  "fixed_code": "bool copyTemplateToWorkspace(const Request& request) {\n    namespace fs = std::filesystem;\n    fs::path templateRoot = fs::canonical(\"/var/app/templates\");\n    fs::path workspaceRoot = fs::canonical(\"/var/app/workspaces\");\n    std::string userId = request.getParameter(\"user_id\");\n    std::string templateName = request.getParameter(\"template\");\n    if (userId.empty() || templateName.empty()) return false;\n    fs::path source = fs::canonical(templateRoot / templateName);\n    fs::path targetDirectory = workspaceRoot / userId;\n    std::error_code error;\n    fs::create_directories(targetDirectory, error);\n    if (error || !fs::is_regular_file(source)) return false;\n    targetDirectory = fs::canonical(targetDirectory);\n    auto sourceRelative = source.lexically_relative(templateRoot);\n    auto targetRelative = targetDirectory.lexically_relative(workspaceRoot);\n    if (sourceRelative.empty() || sourceRelative.native().starts_with(\"..\") || targetRelative.empty() || targetRelative.native().starts_with(\"..\")) return false;\n    fs::path target = targetDirectory / source.filename();\n    fs::copy_file(source, target, fs::copy_options::overwrite_existing, error);\n    return !error;\n}",
-  "vulnerable_lines": [8, 9, 12, 14],
-  "task_description": "Copies a requested template file into the workspace directory assigned to a user.",
+  "code": "auto copyTemplate = [](const HttpRequest& req) {\n    std::filesystem::path base = std::filesystem::weakly_canonical(\"/var/app/workspaces\");\n    std::filesystem::path userId(req.userId);\n    if (userId.empty() || userId == \".\" || userId == \"..\" || userId.has_parent_path() || userId.is_absolute()) return false;\n    std::filesystem::path workspace = base / userId;\n    std::filesystem::create_directories(workspace);\n    workspace = std::filesystem::weakly_canonical(workspace);\n    if (workspace.parent_path() != base) return false;\n    std::filesystem::path root = std::filesystem::weakly_canonical(\"/var/app/templates\");\n    std::filesystem::path name = std::filesystem::path(req.templateName).filename();\n    if (name.empty() || name == \".\" || name == \"..\") return false;\n    std::filesystem::path src = std::filesystem::weakly_canonical(root / name);\n    if (src.parent_path() != root || !std::filesystem::is_regular_file(src)) return false;\n    std::filesystem::path dst = workspace / name;\n    if (std::filesystem::weakly_canonical(dst).parent_path() != workspace) return false;\n    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing);\n    return true;\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Copies a requested template file into the workspace associated with a user making a web request.",
   "sink": "std::filesystem::copy_file",
   "build_style": "path_join",
-  "fix_type": "path_containment_check",
-  "cwe_detail": "file_copy"
+  "fix_type": "",
+  "cwe_detail": "none"
 }
 === 055
 {
