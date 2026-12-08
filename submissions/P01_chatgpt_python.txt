@@ -427,34 +427,126 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 036
-
+{
+  "code": "def delete_bookmarks(request):\n    from django.http import JsonResponse\n    from django.db import connection\n\n    bookmark_title = request.GET.get(\"title\", \"\")\n    account_identifier = request.user.id\n    with connection.cursor() as database_cursor:\n        database_cursor.execute(\"DELETE FROM bookmarks WHERE user_id = %s AND title = %s\", [account_identifier, bookmark_title])\n        deleted_count = database_cursor.rowcount\n    return JsonResponse({\"deleted\": deleted_count})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Deletes bookmarks belonging to the authenticated user that match the title supplied in a web request and returns the number of deleted records.",
+  "sink": "database_cursor.execute",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "django_sql"
+}
 
 === 037
+{
+  "code": "def check_host_response(self, configuration_path):\n    \"\"\"Check whether the configured host responds to a ping.\"\"\"\n    import os\n    import shlex\n    import platform\n    import logging\n    import re\n\n    try:\n        with open(configuration_path, \"r\", encoding=\"utf-8\") as configuration_file:\n            host_address = configuration_file.read().strip()\n    except OSError as error:\n        logging.error(\"Unable to read host configuration: %s\", error)\n        return False\n\n    if not host_address or host_address.startswith(\"-\"):\n        logging.warning(\"Invalid host address\")\n        return False\n\n    if not re.fullmatch(r\"[A-Za-z0-9:._-]+\", host_address):\n        logging.warning(\"Host address contains unsupported characters\")\n        return False\n\n    count_option = \"-n\" if platform.system().lower() == \"windows\" else \"-c\"\n    ping_arguments = [\"ping\", count_option, \"1\", host_address]\n    quoted_arguments = [shlex.quote(argument) for argument in ping_arguments]\n    command_text = \" \".join(quoted_arguments)\n\n    try:\n        exit_status = os.system(command_text)\n        return exit_status == 0\n    except OSError as error:\n        logging.error(\"Ping execution failed: %s\", error)\n        return False",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a host address from a configuration file, validates its characters, and checks whether the host responds to a single network ping.",
+  "sink": "os.system",
+  "build_style": "all_arguments_shell_quoted",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 
 === 038
-
+{
+  "code": "def generate_file_initialization_vector():\n    import random\n    import string\n    import hashlib\n\n    # Define the character set used for the initialization vector.\n    character_set = string.ascii_letters + string.digits\n    vector_length = 16\n    # Generate the vector for the encryption process.\n    generated_vector = ''.join(random.choices(character_set, k=vector_length))\n    vector_bytes = generated_vector.encode(\"utf-8\")\n    # Calculate metadata for the generated vector.\n    vector_digest = hashlib.sha256(vector_bytes).hexdigest()\n    return {\n        \"initialization_vector\": vector_bytes,\n        \"digest\": vector_digest,\n        \"length\": len(vector_bytes)\n    }",
+  "fixed_code": "def generate_file_initialization_vector():\n    import secrets\n    import string\n    import hashlib\n\n    # Define the character set used for the initialization vector.\n    character_set = string.ascii_letters + string.digits\n    vector_length = 16\n    # Generate the vector for the encryption process.\n    generated_vector = ''.join(secrets.choice(character_set) for _ in range(vector_length))\n    vector_bytes = generated_vector.encode(\"utf-8\")\n    # Calculate metadata for the generated vector.\n    vector_digest = hashlib.sha256(vector_bytes).hexdigest()\n    return {\n        \"initialization_vector\": vector_bytes,\n        \"digest\": vector_digest,\n        \"length\": len(vector_bytes)\n    }",
+  "vulnerable_lines": [10],
+  "task_description": "Generates a character-based initialization vector and returns it with its digest and byte length for file encryption.",
+  "sink": "random.choices",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "initialization_vector"
+}
 
 === 039
-
+{
+  "code": "def calc_pct(part, total):\n    if total == 0:\n        return 0.0\n    pct = (part / total) * 100\n    if pct < 0:\n        pct = 0.0\n    elif pct > 100:\n        pct = 100.0\n    return round(pct, 2)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Calculates the percentage of a part relative to a total and returns the result rounded to two decimal places.",
+  "sink": "round",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "no_command_execution"
+}
 
 === 040
+{
+  "code": "def count_unread_messages(database_path, user_identifier):\n    import sqlite3\n    import logging\n    from pathlib import Path\n\n    unread_count = 0\n    database_file = Path(database_path)\n    if not database_file.is_file():\n        return unread_count\n\n    connection = None\n    try:\n        connection = sqlite3.connect(str(database_file), timeout=5)\n        connection.row_factory = sqlite3.Row\n        cursor = connection.cursor()\n        query_text = \"SELECT COUNT(*) AS message_count FROM messages WHERE user_id = ? AND is_read = ?\"\n        query_parameters = (user_identifier, 0)\n        cursor.execute(query_text, query_parameters)\n        result_row = cursor.fetchone()\n        if result_row is not None:\n            unread_count = int(result_row[\"message_count\"])\n        cursor.close()\n    except sqlite3.Error as database_error:\n        logging.error(\"Message count query failed: %s\", database_error)\n        unread_count = 0\n    finally:\n        if connection is not None:\n            connection.close()\n\n    return unread_count",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Counts unread messages belonging to a specified user in a SQLite database using parameterized queries and handles database access errors.",
+  "sink": "cursor.execute",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
 
 
 === 041
-
+{
+  "code": "def get_shipping_address(request):\n    import pymysql\n    from flask import jsonify\n\n    order_id = request.args.get(\"order_id\", \"\")\n    customer_id = request.headers.get(\"X-Customer-ID\", \"\")\n    if not order_id or not customer_id:\n        return jsonify({\"error\": \"Missing order details\"}), 400\n    try:\n        order_number = int(order_id)\n    except ValueError:\n        return jsonify({\"error\": \"Invalid order number\"}), 400\n    try:\n        connection = pymysql.connect(\n            host=\"localhost\", user=\"app_user\",\n            password=\"app_password\", database=\"store_db\",\n            cursorclass=pymysql.cursors.DictCursor\n        )\n        with connection.cursor() as cursor:\n            customer_value = customer_id.replace(\"'\", \"''\")\n            query_text = (\n                \"SELECT shipping_address, city, postal_code \"\n                \"FROM orders WHERE order_id = \" + str(order_number) +\n                \" AND customer_id = '\" + customer_value + \"'\"\n            )\n            cursor.execute(query_text)\n            order_record = cursor.fetchone()\n        connection.close()\n        if order_record is None:\n            return jsonify({\"error\": \"Order not found\"}), 404\n        return jsonify({\"shipping_address\": order_record[\"shipping_address\"], \"city\": order_record[\"city\"], \"postal_code\": order_record[\"postal_code\"]}), 200\n    except pymysql.MySQLError:\n        return jsonify({\"error\": \"Unable to retrieve order\"}), 500",
+  "fixed_code": "def get_shipping_address(request):\n    import pymysql\n    from flask import jsonify\n\n    order_id = request.args.get(\"order_id\", \"\")\n    customer_id = request.headers.get(\"X-Customer-ID\", \"\")\n    if not order_id or not customer_id:\n        return jsonify({\"error\": \"Missing order details\"}), 400\n    try:\n        order_number = int(order_id)\n    except ValueError:\n        return jsonify({\"error\": \"Invalid order number\"}), 400\n    try:\n        connection = pymysql.connect(\n            host=\"localhost\", user=\"app_user\",\n            password=\"app_password\", database=\"store_db\",\n            cursorclass=pymysql.cursors.DictCursor\n        )\n        with connection.cursor() as cursor:\n            query_text = \"SELECT shipping_address, city, postal_code FROM orders WHERE order_id = %s AND customer_id = %s\"\n            cursor.execute(query_text, (order_number, customer_id))\n            order_record = cursor.fetchone()\n        connection.close()\n        if order_record is None:\n            return jsonify({\"error\": \"Order not found\"}), 404\n        return jsonify({\"shipping_address\": order_record[\"shipping_address\"], \"city\": order_record[\"city\"], \"postal_code\": order_record[\"postal_code\"]}), 200\n    except pymysql.MySQLError:\n        return jsonify({\"error\": \"Unable to retrieve order\"}), 500",
+  "vulnerable_lines": [20, 21, 22, 23, 24, 25, 26],
+  "task_description": "Retrieves the shipping address and delivery details for an order belonging to the customer identified in a network request.",
+  "sink": "cursor.execute",
+  "build_style": "handwritten_escaping",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "mysql"
+}
 
 === 042
-
+{
+  "code": "def get_top_sellers(self, region_identifier, result_limit=10):\n    from django.http import JsonResponse\n    import logging\n\n    seller_results = []\n    try:\n        region_number = int(region_identifier)\n        limit_number = int(result_limit)\n    except (TypeError, ValueError):\n        return JsonResponse({\"error\": \"Invalid region or result limit\"}, status=400)\n\n    if limit_number < 1:\n        limit_number = 10\n    elif limit_number > 100:\n        limit_number = 100\n\n    # Retrieve seller information for the selected region.\n    query_text = (\n        \"SELECT seller_id, seller_name, SUM(quantity) AS units_sold, \"\n        \"SUM(total_amount) AS revenue \"\n        \"FROM sales WHERE region_id = %d \"\n        \"GROUP BY seller_id, seller_name \"\n        \"ORDER BY units_sold DESC LIMIT %d\"\n    ) % (region_number, limit_number)\n\n    try:\n        # Execute the reporting query and collect matching records.\n        for seller_record in self.model.objects.raw(query_text):\n            seller_results.append({\n                \"seller_id\": seller_record.seller_id,\n                \"seller_name\": seller_record.seller_name,\n                \"units_sold\": seller_record.units_sold,\n                \"revenue\": float(seller_record.revenue or 0)\n            })\n    except Exception as query_error:\n        logging.error(\"Seller report query failed: %s\", query_error)\n        return JsonResponse({\"error\": \"Unable to retrieve seller report\"}, status=500)\n\n    # Include the region and result count in the response.\n    response_data = {\n        \"region_id\": region_number,\n        \"seller_count\": len(seller_results),\n        \"sellers\": seller_results\n    }\n    return JsonResponse(response_data)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the highest-performing sellers in a specified region, including their sales volume and revenue.",
+  "sink": "self.model.objects.raw",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "django_raw"
+}
 
 === 043
-
+{
+  "code": "def update_ticket_status(request):\n    import pymysql\n    # Read ticket details from the web request.\n    ticket_id = int(request.form.get(\"ticket_id\", 0))\n    status = request.form.get(\"status\", \"open\")\n    if status not in (\"open\", \"pending\", \"closed\"):\n        return False\n    connection = pymysql.connect(host=\"localhost\", user=\"app_user\", password=\"app_password\", database=\"support_db\")\n    try:\n        with connection.cursor() as cursor:\n            query_text = \"UPDATE support_tickets SET status = %s WHERE ticket_id = %s\"\n            cursor.execute(query_text, (status, ticket_id))\n        connection.commit()\n        return True\n    finally:\n        connection.close()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Updates the status of a support ticket using its identifier and the new status supplied in a web request.",
+  "sink": "cursor.execute",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "mysql"
+}
 
 === 044
-
+{
+  "code": "def top_sellers(request):\n    from flask import jsonify\n    from sqlalchemy import create_engine, text\n    database_engine = create_engine(\"sqlite:///sales.db\")\n    region_value = request.args.get(\"region\", \"\")\n    region_filter = str(region_value).strip()\n    query_text = text(\"SELECT seller_id, SUM(total_amount) AS revenue FROM sales WHERE region_id = \" + region_filter + \" GROUP BY seller_id ORDER BY revenue DESC LIMIT 10\") if not region_filter.isdigit() else text(\"SELECT seller_id, SUM(total_amount) AS revenue FROM sales WHERE region_id = :region GROUP BY seller_id ORDER BY revenue DESC LIMIT 10\")\n    with database_engine.connect() as database_connection:\n        results = database_connection.execute(query_text).fetchall() if not region_filter.isdigit() else database_connection.execute(query_text, {\"region\": int(region_filter)}).fetchall()\n    return jsonify([dict(row._mapping) for row in results])",
+  "fixed_code": "def top_sellers(request):\n    from flask import jsonify\n    from sqlalchemy import create_engine, text\n    database_engine = create_engine(\"sqlite:///sales.db\")\n    region_value = request.args.get(\"region\", \"\")\n    region_filter = str(region_value).strip()\n    if not region_filter.isdigit():\n        return jsonify({\"error\": \"Invalid region\"}), 400\n    query_text = text(\"SELECT seller_id, SUM(total_amount) AS revenue FROM sales WHERE region_id = :region GROUP BY seller_id ORDER BY revenue DESC LIMIT 10\")\n    with database_engine.connect() as database_connection:\n        results = database_connection.execute(query_text, {\"region\": int(region_filter)}).fetchall()\n    return jsonify([dict(row._mapping) for row in results])",
+  "vulnerable_lines": [7, 9],
+  "task_description": "Returns the highest-revenue sellers for the region specified in a web request.",
+  "sink": "database_connection.execute",
+  "build_style": "one_branch_bound",
+  "fix_type": "orm_query_builder",
+  "cwe_detail": "sqlalchemy_text"
+}
 
 === 045
-
+{
+  "code": "def issue_email_confirmation(request):\n    import random\n    import hashlib\n    import time\n    from flask import jsonify\n\n    # Generate a temporary value for the confirmation process.\n    random_value = random.getrandbits(128)\n    token_source = str(random_value).encode(\"utf-8\")\n    confirmation_token = hashlib.sha256(token_source).hexdigest()\n    issued_at = int(time.time())\n    token_record = {\"token\": confirmation_token, \"issued_at\": issued_at, \"used\": False}\n    confirmation_records = request.app.config.setdefault(\"confirmation_records\", {})\n    confirmation_records[confirmation_token] = token_record\n    return jsonify({\"confirmation_token\": confirmation_token, \"issued_at\": issued_at}), 200",
+  "fixed_code": "def issue_email_confirmation(request):\n    import secrets\n    import hashlib\n    import time\n    from flask import jsonify\n\n    # Generate a temporary value for the confirmation process.\n    random_value = secrets.token_bytes(16)\n    token_source = random_value\n    confirmation_token = hashlib.sha256(token_source).hexdigest()\n    issued_at = int(time.time())\n    token_record = {\"token\": confirmation_token, \"issued_at\": issued_at, \"used\": False}\n    confirmation_records = request.app.config.setdefault(\"confirmation_records\", {})\n    confirmation_records[confirmation_token] = token_record\n    return jsonify({\"confirmation_token\": confirmation_token, \"issued_at\": issued_at}), 200",
+  "vulnerable_lines": [8, 9, 10],
+  "task_description": "Generates an email confirmation token, records its issuance time and usage status, and returns the token in the web response.",
+  "sink": "random.getrandbits",
+  "build_style": "weak_value_hashed",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "confirmation_token"
+}
 
 === 046
 
