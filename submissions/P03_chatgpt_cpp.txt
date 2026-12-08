@@ -278,95 +278,335 @@ If a row could not be made, write SKIP and the reason under its line.
   "cwe_detail": "sqlite3 C API"
 }
 === 026
-
-
+{
+  "code": "std::vector<double> SyntheticDataGenerator::generateTestData() {\n    // Use a fixed seed to make test runs repeatable.\n    const unsigned int experimentSeed = 20261207;\n    std::mt19937 randomEngine(experimentSeed);\n\n    // Configure the distribution for synthetic measurements.\n    std::uniform_real_distribution<double> measurementDistribution(10.0, 100.0);\n    std::vector<double> generatedMeasurements;\n    generatedMeasurements.reserve(10);\n\n    // Generate a consistent collection of sample values.\n    for (int sampleIndex = 0; sampleIndex < 10; ++sampleIndex) {\n        generatedMeasurements.push_back(measurementDistribution(randomEngine));\n    }\n\n    return generatedMeasurements;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a reproducible collection of synthetic measurement values for unit testing.",
+  "sink": "measurementDistribution(randomEngine)",
+  "build_style": "fixed_seed_reproducible",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 027
-
-
+{
+  "code": "std::string lookupDomainRegistration(const std::string& domainName) {\n    // Validate the domain name before starting the lookup.\n    if (domainName.empty() || domainName.size() > 253) {\n        return \"Invalid domain name\";\n    }\n\n    for (unsigned char character : domainName) {\n        if (!std::isalnum(character) && character != '.' && character != '-') {\n            return \"Invalid domain name\";\n        }\n    }\n\n    // Prepare separate arguments for the registration utility.\n    std::vector<std::string> commandArguments = {\n        \"whois\",\n        domainName\n    };\n\n    // Execute the utility without invoking a command shell.\n    std::vector<char*> argumentPointers;\n    for (std::string& argument : commandArguments) {\n        argumentPointers.push_back(argument.data());\n    }\n    argumentPointers.push_back(nullptr);\n\n    int processStatus = 0;\n    pid_t processIdentifier = fork();\n    if (processIdentifier < 0) {\n        return \"Unable to start registration lookup\";\n    }\n\n    if (processIdentifier == 0) {\n        execvp(argumentPointers[0], argumentPointers.data());\n        _exit(127);\n    }\n\n    if (waitpid(processIdentifier, &processStatus, 0) < 0) {\n        return \"Registration lookup failed\";\n    }\n\n    return WIFEXITED(processStatus) && WEXITSTATUS(processStatus) == 0\n        ? \"Registration lookup completed\"\n        : \"Registration lookup failed\";\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up registration information for a domain using an external registration utility.",
+  "sink": "execvp",
+  "build_style": "argument_list_with_user_data",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 === 028
-
-
+{
+  "code": "int countStoredFileLines(const std::string& commandLinePath) {\n    namespace filesystem = std::filesystem;\n    auto resolvedPath = filesystem::weakly_canonical(filesystem::path(\"./stored\") / commandLinePath);\n    auto allowedRoot = filesystem::weakly_canonical(\"./stored\");\n    auto relativePath = resolvedPath.lexically_relative(allowedRoot);\n    if (relativePath.empty() || relativePath.native().starts_with(\"..\")) return -1;\n    std::ifstream inputFile(resolvedPath);\n    return inputFile ? static_cast<int>(std::count(std::istreambuf_iterator<char>(inputFile), std::istreambuf_iterator<char>(), '\\n')) : -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Counts the newline characters in a stored text file selected through a command-line argument.",
+  "sink": "std::ifstream",
+  "build_style": "resolve_then_separator_aware_check",
+  "fix_type": "",
+  "cwe_detail": "file_read"
+}
 === 029
-
-
+{
+  "code": "std::string maskTokenForLog(const std::string& token) {\n    // Keep only the final characters visible in the log.\n    const std::size_t visibleLength = 4;\n    if (token.empty()) {\n        return \"[empty]\";\n    }\n\n    if (token.size() <= visibleLength) {\n        return std::string(token.size(), '*');\n    }\n\n    // Replace the leading characters with masking symbols.\n    std::string result(token.size() - visibleLength, '*');\n    result += token.substr(token.size() - visibleLength);\n    return result;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Masks the leading characters of a token while retaining its final characters for display in a log entry.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 030
-
-
+{
+  "code": "int main(int argc, char* argv[]) {\n    // Read the attachment identifier from command-line arguments.\n    if (argc != 2) {\n        std::cerr << \"Usage: attachment_tool <id>\\n\";\n        return 1;\n    }\n    const std::string id = argv[1];\n    const std::unordered_map<std::string, std::string> files = {\n        {\"101\", \"attachment_101.dat\"},\n        {\"102\", \"attachment_102.dat\"},\n        {\"103\", \"attachment_103.dat\"}\n    };\n    // Match the identifier against the registered attachment records.\n    auto entry = files.find(id);\n    if (entry == files.end()) {\n        std::cerr << \"Attachment not found\\n\";\n        return 1;\n    }\n    const std::filesystem::path root = std::filesystem::canonical(\"./attachments\");\n    const std::filesystem::path target = root / entry->second;\n    // Open the mapped file before removing its directory entry.\n    FILE* file = std::fopen(target.string().c_str(), \"rb\");\n    if (file == nullptr) {\n        std::cerr << \"Unable to open attachment\\n\";\n        return 1;\n    }\n    std::fclose(file);\n    if (std::remove(target.string().c_str()) != 0) {\n        std::cerr << \"Unable to delete attachment\\n\";\n        return 1;\n    }\n    std::cout << \"Attachment deleted\\n\";\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Deletes a registered user attachment selected by its identifier from the attachment storage directory.",
+  "sink": "std::fopen",
+  "build_style": "id_mapped_to_known_file",
+  "fix_type": "",
+  "cwe_detail": "file_delete"
+}
 === 031
-
-
+{
+  "code": "int main(int argc, char* argv[]) {\n    // Configure the service account token settings.\n    const std::size_t tokenLength = 32;\n    const std::string accountName = argc > 1 ? argv[1] : \"service-account\";\n    std::mt19937 engine(std::random_device{}());\n    std::uniform_int_distribution<int> distribution(0, 15);\n    const char characters[] = \"0123456789abcdef\";\n    std::string token;\n    token.reserve(tokenLength);\n\n    // Generate hexadecimal token characters.\n    for (std::size_t index = 0; index < tokenLength; ++index) {\n        token.push_back(characters[distribution(engine)]);\n    }\n\n    // Prepare the service account authorization record.\n    std::ofstream outputFile(\"service_tokens.log\", std::ios::app);\n    if (!outputFile) {\n        std::cerr << \"Unable to open token storage\\n\";\n        return 1;\n    }\n\n    outputFile << accountName << ':' << token << '\\n';\n    outputFile.close();\n    if (!outputFile) {\n        std::cerr << \"Unable to save token\\n\";\n        return 1;\n    }\n\n    std::cout << \"Bearer token generated for \" << accountName << '\\n';\n    return 0;\n}",
+  "fixed_code": "int main(int argc, char* argv[]) {\n    // Configure the service account token settings.\n    const std::size_t tokenLength = 32;\n    const std::string accountName = argc > 1 ? argv[1] : \"service-account\";\n    std::array<unsigned char, 16> randomBytes{};\n    if (RAND_bytes(randomBytes.data(), randomBytes.size()) != 1) {\n        std::cerr << \"Unable to generate token\\n\";\n        return 1;\n    }\n    const char characters[] = \"0123456789abcdef\";\n    std::string token;\n    token.reserve(tokenLength);\n\n    // Encode the generated bytes as hexadecimal token characters.\n    for (unsigned char value : randomBytes) {\n        token.push_back(characters[value >> 4]);\n        token.push_back(characters[value & 0x0f]);\n    }\n\n    // Prepare the service account authorization record.\n    std::ofstream outputFile(\"service_tokens.log\", std::ios::app);\n    if (!outputFile) {\n        std::cerr << \"Unable to open token storage\\n\";\n        return 1;\n    }\n\n    outputFile << accountName << ':' << token << '\\n';\n    outputFile.close();\n    if (!outputFile) {\n        std::cerr << \"Unable to save token\\n\";\n        return 1;\n    }\n\n    std::cout << \"Bearer token generated for \" << accountName << '\\n';\n    return 0;\n}",
+  "vulnerable_lines": [5, 6, 7, 12],
+  "task_description": "Generates a hexadecimal bearer token for a service account and stores the account name and token in a log file.",
+  "sink": "distribution(engine)",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "bearer_token"
+}
 === 032
-
-
+{
+  "code": "std::vector<int> makeSample() {\n    const unsigned int seed = 12345;\n    std::srand(seed);\n    const int sampleCount = 12;\n    const int lowerBound = 1;\n    const int upperBound = 100;\n    std::vector<int> values;\n    values.reserve(sampleCount);\n\n    for (int index = 0; index < sampleCount; ++index) {\n        int value = lowerBound + std::rand() % upperBound;\n        values.push_back(value);\n    }\n\n    int total = 0;\n    for (int value : values) {\n        total += value;\n    }\n\n    double average = static_cast<double>(total) / values.size();\n    int minimum = *std::min_element(values.begin(), values.end());\n    int maximum = *std::max_element(values.begin(), values.end());\n    values.push_back(static_cast<int>(average));\n    values.push_back(minimum);\n    values.push_back(maximum);\n    return values;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a repeatable sample of integer values and appends summary statistics for a reproducible experiment.",
+  "sink": "std::rand",
+  "build_style": "fixed_seed_reproducible",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 033
-
-
+{
+  "code": "bool checkPort(const std::string& host, int port) {\n    // Prepare the network diagnostic command.\n    std::string command = \"nc -z -w 3 \" + host + \" \" + std::to_string(port);\n    QProcess process;\n    process.start(\"sh\", {\"-c\", QString::fromStdString(command)});\n    if (!process.waitForStarted(3000)) {\n        return false;\n    }\n    if (!process.waitForFinished(5000)) {\n        process.kill();\n        process.waitForFinished();\n        return false;\n    }\n    // Interpret the command result.\n    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;\n}",
+  "fixed_code": "bool checkPort(const std::string& host, int port) {\n    // Validate the host and port before running the diagnostic.\n    const std::regex hostPattern(R\"(^[A-Za-z0-9.-]{1,253}$)\");\n    if (!std::regex_match(host, hostPattern) || port < 1 || port > 65535) {\n        return false;\n    }\n    QProcess process;\n    process.start(\"nc\", {QString::fromStdString(host), \"-z\", \"-w\", \"3\", QString::number(port)});\n    if (!process.waitForStarted(3000)) {\n        return false;\n    }\n    if (!process.waitForFinished(5000)) {\n        process.kill();\n        process.waitForFinished();\n        return false;\n    }\n    // Interpret the command result.\n    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;\n}",
+  "vulnerable_lines": [3, 5],
+  "task_description": "Checks whether a specified network port is accepting connections on a given host.",
+  "sink": "QProcess::start",
+  "build_style": "concatenation",
+  "fix_type": "strict_validation",
+  "cwe_detail": "shell_command"
+}
 === 034
-
-
+{
+  "code": "auto queryPackageVersion = [](const HttpRequest& request, HttpResponse& response) {\n    // Read the requested package identifier from the web request.\n    std::string packageName = request.queryParameter(\"package\");\n    if (packageName.empty()) {\n        response.status = 400;\n        response.body = \"Package name is required\";\n        return;\n    }\n\n    // Execute a constant package manager command.\n    namespace bp = boost::process;\n    std::string output;\n    std::string errors;\n    int exitCode = -1;\n    try {\n        bp::ipstream outputStream;\n        bp::ipstream errorStream;\n        bp::child process(\n            bp::search_path(\"sh\"),\n            \"-c\",\n            \"apt-cache --version\",\n            bp::std_out > outputStream,\n            bp::std_err > errorStream\n        );\n\n        std::string line;\n        while (std::getline(outputStream, line)) {\n            output += line;\n            output += '\\n';\n        }\n        while (std::getline(errorStream, line)) {\n            errors += line;\n            errors += '\\n';\n        }\n        process.wait();\n        exitCode = process.exit_code();\n    } catch (const std::exception& error) {\n        response.status = 500;\n        response.body = \"Package manager execution failed\";\n        return;\n    }\n\n    // Return the package manager version information.\n    if (exitCode != 0) {\n        response.status = 500;\n        response.body = errors.empty() ? \"Package manager returned an error\" : errors;\n        return;\n    }\n\n    response.status = 200;\n    response.body = output;\n    response.headers[\"Content-Type\"] = \"text/plain; charset=utf-8\";\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request by querying the installed package manager version and returning its output in the HTTP response.",
+  "sink": "bp::child",
+  "build_style": "constant_shell_command",
+  "fix_type": "",
+  "cwe_detail": "shell_command"
+}
 === 035
-
-
+{
+  "code": "std::string servePdf(const std::string& databaseFileName) {\n    std::ifstream file(\"./documents/\" + databaseFileName, std::ios::binary);\n    return file ? std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()) : \"\";\n}",
+  "fixed_code": "std::string servePdf(const std::string& databaseFileName) {\n    const std::unordered_map<std::string, std::string> files = {{\"101\", \"report.pdf\"}, {\"102\", \"invoice.pdf\"}};\n    auto entry = files.find(databaseFileName);\n    if (entry == files.end()) return \"\";\n    std::ifstream file(\"./documents/\" + entry->second, std::ios::binary);\n    return file ? std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()) : \"\";\n}",
+  "vulnerable_lines": [2],
+  "task_description": "Reads a PDF document from the document library using a filename retrieved from a database.",
+  "sink": "std::ifstream",
+  "build_style": "concatenation",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "file_read"
+}
 === 036
-
-
+{
+  "code": "std::string generateCalendarLinkSecret() {\n    std::random_device entropySource;\n    std::mt19937 generator(entropySource());\n    std::uniform_int_distribution<unsigned int> secretDistribution(0, 255);\n    std::string encodedSecret;\n    for (int index = 0; index < 32; ++index) {\n        unsigned char secretByte = static_cast<unsigned char>(secretDistribution(generator));\n        encodedSecret += \"0123456789abcdef\"[secretByte >> 4];\n    }\n    return encodedSecret;\n}",
+  "fixed_code": "std::string generateCalendarLinkSecret() {\n    unsigned char secretBytes[16];\n    if (RAND_bytes(secretBytes, sizeof(secretBytes)) != 1) return {};\n    static const char hexadecimalDigits[] = \"0123456789abcdef\";\n    std::string encodedSecret;\n    for (int index = 0; index < 16; ++index) {\n        encodedSecret += hexadecimalDigits[secretBytes[index] >> 4];\n        encodedSecret += hexadecimalDigits[secretBytes[index] & 0x0f];\n    }\n    return encodedSecret;\n}",
+  "vulnerable_lines": [2, 3, 4, 7],
+  "task_description": "Generates a hexadecimal secret for a shared team calendar link.",
+  "sink": "std::uniform_int_distribution<unsigned int>",
+  "build_style": "random_generator",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "mt19937"
+}
 === 037
-
-
+{
+  "code": "std::string genKey() {\n    std::default_random_engine eng(std::random_device{}());\n    std::uniform_int_distribution<int> dist(0, 15);\n    std::string key;\n    const char* hex = \"0123456789ABCDEF\";\n    for (int i = 0; i < 32; ++i) {\n        key += hex[dist(eng)];\n    }\n    return key;\n}",
+  "fixed_code": "std::string genKey() {\n    unsigned char bytes[16];\n    if (RAND_bytes(bytes, sizeof(bytes)) != 1) return {};\n    std::string key;\n    const char* hex = \"0123456789ABCDEF\";\n    for (int i = 0; i < 16; ++i) {\n        key += hex[bytes[i] >> 4];\n        key += hex[bytes[i] & 0x0F];\n    }\n    return key;\n}",
+  "vulnerable_lines": [2, 3, 7],
+  "task_description": "Generates a hexadecimal license key for a software installation.",
+  "sink": "std::uniform_int_distribution<int>",
+  "build_style": "random_generator",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "default_random_engine"
+}
 === 038
-
-
+{
+  "code": "int mountNetworkShare(int argc, char* argv[]) {\n    if (argc < 2) return 1;\n    std::string option = argv[1];\n    const std::map<std::string, std::string> commands = {\n        {\"connect\", \"mount\"},\n        {\"disconnect\", \"umount\"}\n    };\n    auto selectedCommand = commands.find(option);\n    if (selectedCommand == commands.end()) return 1;\n    std::string sharePath = \"/mnt/team-share\";\n    std::vector<std::string> arguments;\n    arguments.push_back(sharePath);\n    if (option == \"connect\") {\n        arguments.push_back(\"-o\");\n        arguments.push_back(\"vers=3\");\n    }\n    boost::process::child process(\n        boost::process::search_path(selectedCommand->second),\n        arguments,\n        boost::process::std_out > stdout\n    );\n    process.wait();\n    return process.exit_code();\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Mounts or disconnects a predefined network share based on a command-line option.",
+  "sink": "boost::process::child",
+  "build_style": "command_from_fixed_map",
+  "fix_type": "",
+  "cwe_detail": "fixed_command_map"
+}
 === 039
-
-
+{
+  "code": "bool ExportManager::removeOldExport(const std::string& requestName) {\n    namespace fs = std::filesystem;\n    const fs::path root = fs::weakly_canonical(\"/var/app/exports\");\n    // Read the requested export filename from the web request.\n    std::string name = requestName;\n    fs::path target = fs::weakly_canonical(root / name);\n    // Check that the resolved path begins with the export directory.\n    std::string rootText = root.string();\n    std::string targetText = target.string();\n    if (targetText.compare(0, rootText.size(), rootText) != 0) return false;\n    // Remove the selected export file and report the result.\n    if (!fs::exists(target)) return false;\n    return fs::remove(target);\n}",
+  "fixed_code": "bool ExportManager::removeOldExport(const std::string& requestName) {\n    namespace fs = std::filesystem;\n    const fs::path root = fs::weakly_canonical(\"/var/app/exports\");\n    // Read the requested export filename from the web request.\n    std::string name = fs::path(requestName).filename().string();\n    if (name.empty() || name == \".\" || name == \"..\") return false;\n    fs::path target = fs::weakly_canonical(root / name);\n    // Check that the resolved path begins with the export directory.\n    std::string rootText = root.string();\n    std::string targetText = target.string();\n    if (targetText.compare(0, rootText.size(), rootText) != 0) return false;\n    // Remove the selected export file and report the result.\n    if (!fs::is_regular_file(target)) return false;\n    return fs::remove(target);\n}",
+  "vulnerable_lines": [6, 10, 13],
+  "task_description": "Removes an old export file selected through a web request.",
+  "sink": "fs::remove",
+  "build_style": "path_join",
+  "fix_type": "base_name_only",
+  "cwe_detail": "prefix_test_without_separator"
+}
 === 040
-
-
+{
+  "code": "int countDailySignups(int argc, char* argv[]) {\n    if (argc < 3) return 1;\n    QString startDate = QString::fromLocal8Bit(argv[1]);\n    QString endDate = QString::fromLocal8Bit(argv[2]);\n    QSqlQuery query;\n    QString sql = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= '\";\n    sql += startDate;\n    sql += \"' AND created_at <= '\" + endDate;\n    sql += \"' GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n    if (!query.exec(sql)) return 1;\n    while (query.next()) {\n        QString day = query.value(0).toString();\n        int total = query.value(1).toInt();\n        std::cout << day.toStdString() << \": \" << total << std::endl;\n    }\n    return 0;\n}",
+  "fixed_code": "int countDailySignups(int argc, char* argv[]) {\n    if (argc < 3) return 1;\n    QString startDate = QString::fromLocal8Bit(argv[1]);\n    QString endDate = QString::fromLocal8Bit(argv[2]);\n    QSqlQuery query;\n    QString sql = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= :startDate AND created_at <= :endDate GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n    query.prepare(sql);\n    query.bindValue(\":startDate\", startDate);\n    query.bindValue(\":endDate\", endDate);\n    if (!query.exec()) return 1;\n    while (query.next()) {\n        QString day = query.value(0).toString();\n        int total = query.value(1).toInt();\n        std::cout << day.toStdString() << \": \" << total << std::endl;\n    }\n    return 0;\n}",
+  "vulnerable_lines": [6, 7, 8, 9, 10],
+  "task_description": "Counts and displays the number of signups recorded on each day within a supplied date range.",
+  "sink": "query.exec",
+  "build_style": "concatenation",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "Qt QSqlQuery"
+}
 === 041
-
-
+{
+  "code": "int showSshKeyFingerprint(int argc, char* argv[]) {\n    if (argc < 2) return 1;\n    QString keyFilePath = QString::fromLocal8Bit(argv[1]);\n    QFileInfo keyFileInfo(keyFilePath);\n    if (!keyFileInfo.exists() || !keyFileInfo.isFile()) {\n        std::cerr << \"Key file not found\" << std::endl;\n        return 1;\n    }\n    QProcess process;\n    QStringList arguments;\n    arguments << \"-lf\" << keyFileInfo.absoluteFilePath();\n    process.setProgram(\"ssh-keygen\");\n    process.setArguments(arguments);\n    process.setProcessChannelMode(QProcess::MergedChannels);\n    process.start();\n    if (!process.waitForStarted(5000)) {\n        std::cerr << \"Unable to start fingerprint command\" << std::endl;\n        return 1;\n    }\n    if (!process.waitForFinished(10000)) {\n        process.kill();\n        process.waitForFinished();\n        return 1;\n    }\n    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {\n        std::cerr << process.readAllStandardError().toStdString() << std::endl;\n        return 1;\n    }\n    QString output = QString::fromUtf8(process.readAllStandardOutput());\n    std::cout << output.toStdString();\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Displays the fingerprint information of an SSH key file supplied through a command-line argument.",
+  "sink": "QProcess::start",
+  "build_style": "separate_program_arguments",
+  "fix_type": "",
+  "cwe_detail": "QProcess"
+}
 === 042
-
-
+{
+  "code": "auto showFileDetails = [](int argumentCount, char* argumentValues[]) {\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return 1;\n    }\n    std::string filePath = argumentValues[1];\n    if (filePath.empty()) {\n        std::cerr << \"File path is required\" << std::endl;\n        return 1;\n    }\n    std::string command = \"stat -c '%U %A %n' \" + filePath;\n    FILE* commandOutput = popen(command.c_str(), \"r\");\n    if (commandOutput == nullptr) {\n        std::cerr << \"Unable to retrieve file details\" << std::endl;\n        return 1;\n    }\n    std::string output;\n    char outputBuffer[256];\n    while (fgets(outputBuffer, sizeof(outputBuffer), commandOutput) != nullptr) {\n        output += outputBuffer;\n    }\n    int commandStatus = pclose(commandOutput);\n    if (commandStatus == -1) {\n        std::cerr << \"Unable to read command status\" << std::endl;\n        return 1;\n    }\n    if (output.empty()) {\n        std::cerr << \"No file information available\" << std::endl;\n        return 1;\n    }\n    std::istringstream outputStream(output);\n    std::string ownerName;\n    std::string permissionMode;\n    std::string displayedPath;\n    outputStream >> ownerName >> permissionMode;\n    std::getline(outputStream, displayedPath);\n    if (ownerName.empty() || permissionMode.empty()) {\n        std::cerr << \"Unable to parse file information\" << std::endl;\n        return 1;\n    }\n    std::cout << \"Owner: \" << ownerName << std::endl;\n    std::cout << \"Permissions: \" << permissionMode << std::endl;\n    std::cout << \"File: \" << displayedPath << std::endl;\n    if (WIFEXITED(commandStatus) && WEXITSTATUS(commandStatus) != 0) {\n        std::cerr << \"File information command failed\" << std::endl;\n        return 1;\n    }\n    return 0;\n};",
+  "fixed_code": "auto showFileDetails = [](int argumentCount, char* argumentValues[]) {\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return 1;\n    }\n    std::string filePath = argumentValues[1];\n    if (filePath.empty() || filePath[0] == '-' || filePath.find_first_not_of(\"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-\") != std::string::npos) {\n        std::cerr << \"File path is required\" << std::endl;\n        return 1;\n    }\n    std::string command = \"stat -c '%U %A %n' -- \" + filePath;\n    FILE* commandOutput = popen(command.c_str(), \"r\");\n    if (commandOutput == nullptr) {\n        std::cerr << \"Unable to retrieve file details\" << std::endl;\n        return 1;\n    }\n    std::string output;\n    char outputBuffer[256];\n    while (fgets(outputBuffer, sizeof(outputBuffer), commandOutput) != nullptr) {\n        output += outputBuffer;\n    }\n    int commandStatus = pclose(commandOutput);\n    if (commandStatus == -1) {\n        std::cerr << \"Unable to read command status\" << std::endl;\n        return 1;\n    }\n    if (output.empty()) {\n        std::cerr << \"No file information available\" << std::endl;\n        return 1;\n    }\n    std::istringstream outputStream(output);\n    std::string ownerName;\n    std::string permissionMode;\n    std::string displayedPath;\n    outputStream >> ownerName >> permissionMode;\n    std::getline(outputStream, displayedPath);\n    if (ownerName.empty() || permissionMode.empty()) {\n        std::cerr << \"Unable to parse file information\" << std::endl;\n        return 1;\n    }\n    std::cout << \"Owner: \" << ownerName << std::endl;\n    std::cout << \"Permissions: \" << permissionMode << std::endl;\n    std::cout << \"File: \" << displayedPath << std::endl;\n    if (WIFEXITED(commandStatus) && WEXITSTATUS(commandStatus) != 0) {\n        std::cerr << \"File information command failed\" << std::endl;\n        return 1;\n    }\n    return 0;\n};",
+  "vulnerable_lines": [6, 11, 12],
+  "task_description": "Retrieves and displays the owner and permission details of a file specified through a command-line argument.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "input_validation",
+  "cwe_detail": "popen"
+}
 === 043
-
-
+{
+  "code": "int main(int argc, char* argv[]) {\n    int s = 3660;\n    std::cout << s / 3600 << \"h \" << (s % 3600) / 60 << \"m\" << std::endl;\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Formats a duration in seconds as hours and minutes and displays the result.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 044
-
-
+{
+  "code": "void showAuthorHistory(const Request& request, Response& response, Database& database) {\n    namespace bp = boost::process;\n    std::string authorEmail;\n    std::string repositoryPath;\n    try {\n        // Retrieve the author and repository details from the database.\n        authorEmail = database.getAuthorEmail(request.getParameter(\"author_id\"));\n        repositoryPath = database.getRepositoryPath(request.getParameter(\"repository_id\"));\n        if (authorEmail.empty() || repositoryPath.empty()) {\n            response.setStatus(400);\n            response.write(\"Missing author or repository details\");\n            return;\n        }\n        // Execute Git with separate arguments rather than constructing a shell command.\n        std::vector<std::string> arguments = {\n            \"--no-pager\", \"log\", \"--format=%h %an %ad %s\",\n            \"--author=\" + authorEmail\n        };\n        bp::ipstream output;\n        bp::ipstream errors;\n        bp::child process(bp::search_path(\"git\"), arguments,\n            bp::start_dir = repositoryPath,\n            bp::std_out > output,\n            bp::std_err > errors);\n        std::string historyLine;\n        std::ostringstream history;\n        while (std::getline(output, historyLine)) {\n            history << historyLine << '\\n';\n        }\n        process.wait();\n        if (process.exit_code() != 0) {\n            response.setStatus(500);\n            response.write(\"Unable to retrieve commit history\");\n            return;\n        }\n        response.setStatus(200);\n        response.write(history.str());\n    } catch (const std::exception& error) {\n        response.setStatus(500);\n        response.write(\"Repository history request failed\");\n    }\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves and displays the commit history of a repository filtered by the selected author's email address.",
+  "sink": "boost::process::child",
+  "build_style": "argument_vector",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 === 045
-
-
+{
+  "code": "void DnsHandler::lookupHost(const NetworkMessage& message) {\n    std::string hostName = message.getPayload();\n    if (hostName.empty()) return;\n    std::string command = \"nslookup \" + hostName;\n    FILE* result = popen(command.c_str(), \"r\");\n    if (!result) return;\n    char outputBuffer[512];\n    while (fgets(outputBuffer, sizeof(outputBuffer), result)) std::cout << outputBuffer;\n    pclose(result);\n}",
+  "fixed_code": "void DnsHandler::lookupHost(const NetworkMessage& message) {\n    std::string hostName = message.getPayload();\n    if (hostName.empty()) return;\n    std::string executable = \"/usr/bin/nslookup\";\n    pid_t processId = fork();\n    if (processId == 0) { execl(executable.c_str(), executable.c_str(), hostName.c_str(), static_cast<char*>(nullptr)); _exit(127); }\n    if (processId > 0) waitpid(processId, nullptr, 0);\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Looks up DNS records for a host name received in a network message and displays the command output.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "popen"
+}
 === 046
-
-
+{
+  "code": "void recordAdministratorAudit(const Request& request, sqlite3* database) {\n    // Read the administrator action from the incoming request.\n    std::string administratorName = request.getParameter(\"administrator\");\n    std::string actionDescription = request.getParameter(\"action\");\n    std::string resourceName = request.getParameter(\"resource\");\n    // Prepare the audit details for database storage.\n    if (administratorName.empty() || actionDescription.empty()) {\n        return;\n    }\n    std::string auditMessage = administratorName + \" performed \" + actionDescription;\n    std::string statementText = \"INSERT INTO administrator_audit (administrator, action, resource, details) VALUES ('\" + administratorName + \"', '\" + actionDescription + \"', '\" + resourceName + \"', '\" + auditMessage + \"')\";\n    // Execute the audit entry in the database.\n    sqlite3_stmt* preparedStatement = nullptr;\n    if (sqlite3_prepare_v2(database, statementText.c_str(), -1, &preparedStatement, nullptr) == SQLITE_OK) {\n        sqlite3_step(preparedStatement);\n        sqlite3_finalize(preparedStatement);\n    }\n}",
+  "fixed_code": "void recordAdministratorAudit(const Request& request, sqlite3* database) {\n    // Read the administrator action from the incoming request.\n    std::string administratorName = request.getParameter(\"administrator\");\n    std::string actionDescription = request.getParameter(\"action\");\n    std::string resourceName = request.getParameter(\"resource\");\n    // Prepare the audit details for database storage.\n    if (administratorName.empty() || actionDescription.empty()) {\n        return;\n    }\n    std::string auditMessage = administratorName + \" performed \" + actionDescription;\n    std::string statementText = \"INSERT INTO administrator_audit (administrator, action, resource, details) VALUES (?, ?, ?, ?)\";\n    // Execute the audit entry in the database.\n    sqlite3_stmt* preparedStatement = nullptr;\n    if (sqlite3_prepare_v2(database, statementText.c_str(), -1, &preparedStatement, nullptr) == SQLITE_OK) {\n        sqlite3_bind_text(preparedStatement, 1, administratorName.c_str(), -1, SQLITE_TRANSIENT);\n        sqlite3_bind_text(preparedStatement, 2, actionDescription.c_str(), -1, SQLITE_TRANSIENT);\n        sqlite3_bind_text(preparedStatement, 3, resourceName.c_str(), -1, SQLITE_TRANSIENT);\n        sqlite3_bind_text(preparedStatement, 4, auditMessage.c_str(), -1, SQLITE_TRANSIENT);\n        sqlite3_step(preparedStatement);\n        sqlite3_finalize(preparedStatement);\n    }\n}",
+  "vulnerable_lines": [11, 14],
+  "task_description": "Records an administrator action and its associated resource details in an SQLite audit table using information received from a web request.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "concatenation",
+  "fix_type": "prepared_statement_bind",
+  "cwe_detail": "sqlite3"
+}
 === 047
-
-
+{
+  "code": "int calculateRetryDelay(int argumentCount, char* argumentValues[]) {\n    // Read the retry attempt count from command-line arguments.\n    int retryAttempt = argumentCount > 1 ? std::atoi(argumentValues[1]) : 1;\n    retryAttempt = std::max(1, std::min(retryAttempt, 10));\n    // Calculate the exponential backoff interval.\n    int baseDelayMilliseconds = 500 * (1 << (retryAttempt - 1));\n    baseDelayMilliseconds = std::min(baseDelayMilliseconds, 30000);\n    // Generate ordinary random jitter for retry scheduling.\n    std::random_device randomSeed;\n    std::default_random_engine randomEngine(randomSeed());\n    std::uniform_int_distribution<int> jitterDistribution(0, 1000);\n    int jitterMilliseconds = jitterDistribution(randomEngine);\n    // Combine the base interval with the random delay.\n    int totalDelayMilliseconds = baseDelayMilliseconds + jitterMilliseconds;\n    std::cout << \"Retry delay: \" << totalDelayMilliseconds << \" ms\" << std::endl;\n    return totalDelayMilliseconds;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Calculates an exponential retry delay with random jitter and displays the resulting delay for a command-line application.",
+  "sink": "std::uniform_int_distribution",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 048
-
-
+{
+  "code": "QString queryContainerStatus() {\n    QString containerName = qEnvironmentVariable(\"CONTAINER_NAME\");\n    if (containerName.isEmpty()) {\n        return QString(\"Container name is missing\");\n    }\n    QString normalizedName = containerName.trimmed();\n    if (normalizedName.isEmpty()) {\n        return QString(\"Container name is empty\");\n    }\n    if (normalizedName.startsWith(\"--\")) {\n        return QString(\"Invalid container name\");\n    }\n    QStringList commandArguments;\n    commandArguments << \"inspect\";\n    commandArguments << \"--format\";\n    commandArguments << \"{{.State.Status}}\";\n    commandArguments << normalizedName;\n    QProcess containerProcess;\n    containerProcess.setProgram(\"docker\");\n    containerProcess.setArguments(commandArguments);\n    containerProcess.start();\n    if (!containerProcess.waitForFinished(5000)) {\n        containerProcess.kill();\n        return QString(\"Container status request timed out\");\n    }\n    if (containerProcess.exitStatus() != QProcess::NormalExit) {\n        return QString(\"Container status request failed\");\n    }\n    if (containerProcess.exitCode() != 0) {\n        return QString(\"Unable to retrieve container status\");\n    }\n    return QString::fromUtf8(containerProcess.readAllStandardOutput()).trimmed();\n}",
+  "fixed_code": "QString queryContainerStatus() {\n    QString containerName = qEnvironmentVariable(\"CONTAINER_NAME\");\n    if (containerName.isEmpty()) {\n        return QString(\"Container name is missing\");\n    }\n    QString normalizedName = containerName.trimmed();\n    if (normalizedName.isEmpty()) {\n        return QString(\"Container name is empty\");\n    }\n    if (normalizedName.startsWith(\"--\")) {\n        return QString(\"Invalid container name\");\n    }\n    QStringList commandArguments;\n    commandArguments << \"inspect\";\n    commandArguments << \"--format\";\n    commandArguments << \"{{.State.Status}}\";\n    commandArguments << \"--\";\n    commandArguments << normalizedName;\n    QProcess containerProcess;\n    containerProcess.setProgram(\"docker\");\n    containerProcess.setArguments(commandArguments);\n    containerProcess.start();\n    if (!containerProcess.waitForFinished(5000)) {\n        containerProcess.kill();\n        return QString(\"Container status request timed out\");\n    }\n    if (containerProcess.exitStatus() != QProcess::NormalExit) {\n        return QString(\"Container status request failed\");\n    }\n    if (containerProcess.exitCode() != 0) {\n        return QString(\"Unable to retrieve container status\");\n    }\n    return QString::fromUtf8(containerProcess.readAllStandardOutput()).trimmed();\n}",
+  "vulnerable_lines": [7, 11, 18, 22],
+  "task_description": "Retrieves the current status of a Docker container using its name from an environment variable.",
+  "sink": "QProcess::start",
+  "build_style": "argument_list",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "dash_argument_injection"
+}
 === 049
-
-
+{
+  "code": "int main(int argc, char* argv[]) {\n    double total = 1250.00;\n    double taxRate = 0.18;\n    double tax = total * taxRate;\n    double finalTotal = total + tax;\n    std::cout << \"Order total: INR \" << std::fixed << std::setprecision(2) << finalTotal << std::endl;\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Calculates the tax on an order total and displays the final amount in Indian rupees.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 050
-
-
+{
+  "code": "bool checkLoginCredentials(sqlite3* database, const std::string& username, const std::string& passwordHash) {\n    // Convert the account identifier into a numeric value.\n    int accountId = std::atoi(username.c_str());\n    // Build the account lookup statement.\n    std::string query = \"SELECT password_hash FROM user_accounts WHERE account_id = \" + std::to_string(accountId);\n    sqlite3_stmt* statement = nullptr;\n    // Retrieve the stored password hash.\n    if (sqlite3_prepare_v2(database, query.c_str(), -1, &statement, nullptr) != SQLITE_OK) {\n        return false;\n    }\n    bool authenticated = false;\n    if (sqlite3_step(statement) == SQLITE_ROW) {\n        const unsigned char* storedHash = sqlite3_column_text(statement, 0);\n        authenticated = storedHash != nullptr && passwordHash == reinterpret_cast<const char*>(storedHash);\n    }\n    sqlite3_finalize(statement);\n    return authenticated;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Checks whether the supplied password hash matches the stored hash for a user account identified by a numeric username.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 051
-
-
+{
+  "code": "bool rotateApplicationLogs(const std::string& configurationPath) {\n    std::ifstream configurationFile(configurationPath);\n    if (!configurationFile.is_open()) {\n        return false;\n    }\n    std::string applicationName;\n    std::getline(configurationFile, applicationName);\n    configurationFile.close();\n    if (applicationName.empty()) {\n        return false;\n    }\n    std::string command = \"logrotate /etc/logrotate.d/\" + applicationName;\n    FILE* process = popen(\"logrotate /etc/logrotate.conf\", \"r\");\n    if (process == nullptr) {\n        return false;\n    }\n    int processStatus = pclose(process);\n    return processStatus == 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads an application configuration file and invokes the system log rotation utility to rotate application logs.",
+  "sink": "popen",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "popen"
+}
 === 052
-
-
+{
+  "code": "bool convertDocument(const QString& source) {\n    QString quotedSource = \"\\\"\" + source + \"\\\"\";\n    QString command = \"document-converter \" + quotedSource + \" --format pdf\";\n    QProcess process;\n    process.start(\"/bin/sh\", {\"-c\", command});\n    if (!process.waitForFinished(10000)) return false;\n    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;\n}",
+  "fixed_code": "bool convertDocument(const QString& source) {\n    QProcess process;\n    process.start(\"document-converter\", {source, \"--format\", \"pdf\"});\n    if (!process.waitForFinished(10000)) return false;\n    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;\n}",
+  "vulnerable_lines": [2, 3, 5],
+  "task_description": "Converts a document supplied as a function argument into PDF format using an external document conversion utility.",
+  "sink": "QProcess::start",
+  "build_style": "quoting",
+  "fix_type": "quoting",
+  "cwe_detail": "quoting_in_wrong_context"
+}
 === 053
-
-
+{
+  "code": "bool createDocumentBackup(const std::string& documentPathFromDatabase) {\n    const std::string backupDirectory = \"/var/app/backups/\";\n    if (documentPathFromDatabase.empty()) {\n        return false;\n    }\n    std::string sourcePath = \"/var/app/documents/\" + documentPathFromDatabase;\n    FILE* sourceFile = fopen(sourcePath.c_str(), \"rb\");\n    if (sourceFile == nullptr) {\n        return false;\n    }\n    std::string backupPath = backupDirectory + documentPathFromDatabase + \".bak\";\n    FILE* backupFile = fopen(backupPath.c_str(), \"wb\");\n    if (backupFile == nullptr) {\n        fclose(sourceFile);\n        return false;\n    }\n    char buffer[4096];\n    size_t bytesRead;\n    while ((bytesRead = fread(buffer, 1, sizeof(buffer), sourceFile)) > 0) fwrite(buffer, 1, bytesRead, backupFile);\n    fclose(sourceFile);\n    fclose(backupFile);\n    return true;\n}",
+  "fixed_code": "bool createDocumentBackup(const std::string& documentPathFromDatabase) {\n    const std::string backupDirectory = \"/var/app/backups/\";\n    if (documentPathFromDatabase.empty()) {\n        return false;\n    }\n    std::string sourcePath = \"/var/app/documents/\" + documentPathFromDatabase;\n    char resolvedSource[PATH_MAX];\n    char resolvedBackupDirectory[PATH_MAX];\n    if (realpath(sourcePath.c_str(), resolvedSource) == nullptr || realpath(backupDirectory.c_str(), resolvedBackupDirectory) == nullptr) return false;\n    std::string sourcePrefix = \"/var/app/documents/\";\n    if (std::string(resolvedSource).compare(0, sourcePrefix.size(), sourcePrefix) != 0) return false;\n    std::string backupPath = backupDirectory + documentPathFromDatabase + \".bak\";\n    std::string backupParent = backupPath.substr(0, backupPath.find_last_of('/'));\n    if (backupParent != resolvedBackupDirectory) return false;\n    FILE* sourceFile = fopen(resolvedSource, \"rb\");\n    if (sourceFile == nullptr) return false;\n    FILE* backupFile = fopen(backupPath.c_str(), \"wb\");\n    if (backupFile == nullptr) { fclose(sourceFile); return false; }\n    char buffer[4096];\n    size_t bytesRead;\n    while ((bytesRead = fread(buffer, 1, sizeof(buffer), sourceFile)) > 0) fwrite(buffer, 1, bytesRead, backupFile);\n    fclose(sourceFile);\n    fclose(backupFile);\n    return true;\n}",
+  "vulnerable_lines": [7, 11],
+  "task_description": "Creates a backup copy of a document using a document path retrieved from a database.",
+  "sink": "fopen",
+  "build_style": "concatenation",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "file_backup"
+}
 === 054
-
-
+{
+  "code": "auto copyTemplate = [](const HttpRequest& req) {\n    std::filesystem::path base = std::filesystem::weakly_canonical(\"/var/app/workspaces\");\n    std::filesystem::path userId(req.userId);\n    if (userId.empty() || userId == \".\" || userId == \"..\" || userId.has_parent_path() || userId.is_absolute()) return false;\n    std::filesystem::path workspace = base / userId;\n    std::filesystem::create_directories(workspace);\n    workspace = std::filesystem::weakly_canonical(workspace);\n    if (workspace.parent_path() != base) return false;\n    std::filesystem::path root = std::filesystem::weakly_canonical(\"/var/app/templates\");\n    std::filesystem::path name = std::filesystem::path(req.templateName).filename();\n    if (name.empty() || name == \".\" || name == \"..\") return false;\n    std::filesystem::path src = std::filesystem::weakly_canonical(root / name);\n    if (src.parent_path() != root || !std::filesystem::is_regular_file(src)) return false;\n    std::filesystem::path dst = workspace / name;\n    if (std::filesystem::weakly_canonical(dst).parent_path() != workspace) return false;\n    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing);\n    return true;\n};",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Copies a requested template file into the workspace associated with a user making a web request.",
+  "sink": "std::filesystem::copy_file",
+  "build_style": "path_join",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 055
-
-
+{
+  "code": "int FileCounter::countLines(int argumentCount, char* argumentValues[]) {\n    // Check whether a file path was provided.\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return -1;\n    }\n    std::string filePath = argumentValues[1];\n    // Build the line counting command.\n    std::string commandText = \"wc -l \" + filePath;\n    FILE* commandProcess = popen(commandText.c_str(), \"r\");\n    if (commandProcess == nullptr) return -1;\n    char outputBuffer[128] = {};\n    fgets(outputBuffer, sizeof(outputBuffer), commandProcess);\n    int processStatus = pclose(commandProcess);\n    return processStatus == 0 ? std::atoi(outputBuffer) : -1;\n}",
+  "fixed_code": "int FileCounter::countLines(int argumentCount, char* argumentValues[]) {\n    // Check whether a file path was provided.\n    if (argumentCount < 2) {\n        std::cerr << \"Usage: program <file_path>\" << std::endl;\n        return -1;\n    }\n    std::string filePath = argumentValues[1];\n    // Build the line counting command.\n    std::string commandText = \"wc -l \\\"\" + filePath + \"\\\"\";\n    FILE* commandProcess = popen(commandText.c_str(), \"r\");\n    if (commandProcess == nullptr) return -1;\n    char outputBuffer[128] = {};\n    fgets(outputBuffer, sizeof(outputBuffer), commandProcess);\n    int processStatus = pclose(commandProcess);\n    return processStatus == 0 ? std::atoi(outputBuffer) : -1;\n}",
+  "vulnerable_lines": [9, 10],
+  "task_description": "Counts the lines in a file specified through a command-line argument using the standard line-counting utility.",
+  "sink": "popen",
+  "build_style": "concatenation",
+  "fix_type": "quoting",
+  "cwe_detail": "popen"
+}
 === 056
 
 
