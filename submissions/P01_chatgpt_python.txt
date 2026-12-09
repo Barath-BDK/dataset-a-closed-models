@@ -669,34 +669,126 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 056
+{
+  "code": "def read_csv_import_file(import_filename):\n    import os\n    from pathlib import Path\n    from flask import send_file\n\n    # Store imported CSV files in the designated directory.\n    import_directory = Path(\"storage/csv_imports\").resolve()\n    import_directory.mkdir(parents=True, exist_ok=True)\n\n    # Keep only the final filename component supplied by the caller.\n    base_filename = os.path.basename(import_filename)\n    file_path = (import_directory / base_filename).resolve()\n\n    # Confirm the resolved file belongs to the import directory.\n    if file_path.parent != import_directory or not file_path.is_file():\n        raise FileNotFoundError(\"CSV import file not found\")\n\n    # Return the selected CSV file for download.\n    return send_file(file_path, mimetype=\"text/csv\", as_attachment=True)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a CSV import file from the designated import directory and returns it as a downloadable file.",
+  "sink": "send_file",
+  "build_style": "base_name_only",
+  "fix_type": "",
+  "cwe_detail": "pathlib"
+}
 
 
 === 057
-
+{
+  "code": "async def list_recent_account_transactions(database_session, account_identifier, import_file_path):\n    import json\n    from pathlib import Path\n    from sqlalchemy import text\n\n    file_path = Path(import_file_path)\n    if not file_path.is_file():\n        raise FileNotFoundError(\"Transaction import file not found\")\n\n    with file_path.open(\"r\", encoding=\"utf-8\") as import_file:\n        import_data = json.load(import_file)\n\n    requested_sort = import_data.get(\"sort_by\", \"date\")\n    requested_order = import_data.get(\"sort_order\", \"desc\")\n    transaction_limit = import_data.get(\"limit\", 25)\n    minimum_amount = import_data.get(\"minimum_amount\")\n    maximum_amount = import_data.get(\"maximum_amount\")\n\n    if not isinstance(transaction_limit, int) or transaction_limit < 1:\n        transaction_limit = 25\n    transaction_limit = min(transaction_limit, 100)\n\n    sort_expression = str(requested_sort)\n    order_expression = str(requested_order)\n    ordering_clause = f\"{sort_expression} {order_expression}\"\n    filter_conditions = [\"account_id = :account_identifier\"]\n    if minimum_amount is not None:\n        filter_conditions.append(\"amount >= :minimum_amount\")\n    if maximum_amount is not None:\n        filter_conditions.append(\"amount <= :maximum_amount\")\n\n    where_clause = \" AND \".join(filter_conditions)\n    query_statement = text(\n        \"SELECT transaction_id, account_id, amount, currency, \"\n        \"transaction_date, description, transaction_type \"\n        \"FROM transactions \"\n        f\"WHERE {where_clause} \"\n        f\"ORDER BY {ordering_clause} \"\n        \"LIMIT :transaction_limit\"\n    )\n\n    query_parameters = {\n        \"account_identifier\": account_identifier,\n        \"transaction_limit\": transaction_limit\n    }\n    if minimum_amount is not None:\n        query_parameters[\"minimum_amount\"] = minimum_amount\n    if maximum_amount is not None:\n        query_parameters[\"maximum_amount\"] = maximum_amount\n\n    result = await database_session.execute(query_statement, query_parameters)\n    transaction_rows = result.mappings().all()\n\n    transactions = []\n    for transaction_row in transaction_rows:\n        transactions.append({\n            \"transaction_id\": transaction_row[\"transaction_id\"],\n            \"account_id\": transaction_row[\"account_id\"],\n            \"amount\": float(transaction_row[\"amount\"]),\n            \"currency\": transaction_row[\"currency\"],\n            \"transaction_date\": transaction_row[\"transaction_date\"].isoformat(),\n            \"description\": transaction_row[\"description\"],\n            \"transaction_type\": transaction_row[\"transaction_type\"]\n        })\n\n    return {\n        \"account_identifier\": account_identifier,\n        \"transaction_count\": len(transactions),\n        \"total_amount\": sum(item[\"amount\"] for item in transactions),\n        \"transactions\": transactions\n    }",
+  "fixed_code": "async def list_recent_account_transactions(database_session, account_identifier, import_file_path):\n    import json\n    from pathlib import Path\n    from sqlalchemy import text\n\n    file_path = Path(import_file_path)\n    if not file_path.is_file():\n        raise FileNotFoundError(\"Transaction import file not found\")\n\n    with file_path.open(\"r\", encoding=\"utf-8\") as import_file:\n        import_data = json.load(import_file)\n\n    requested_sort = import_data.get(\"sort_by\", \"date\")\n    requested_order = import_data.get(\"sort_order\", \"desc\")\n    transaction_limit = import_data.get(\"limit\", 25)\n    minimum_amount = import_data.get(\"minimum_amount\")\n    maximum_amount = import_data.get(\"maximum_amount\")\n\n    if not isinstance(transaction_limit, int) or transaction_limit < 1:\n        transaction_limit = 25\n    transaction_limit = min(transaction_limit, 100)\n\n    sort_columns = {\"date\": \"transaction_date\", \"amount\": \"amount\"}\n    sort_directions = {\"asc\": \"ASC\", \"desc\": \"DESC\"}\n    sort_expression = sort_columns.get(str(requested_sort).lower(), \"transaction_date\")\n    order_expression = sort_directions.get(str(requested_order).lower(), \"DESC\")\n    ordering_clause = f\"{sort_expression} {order_expression}\"\n    filter_conditions = [\"account_id = :account_identifier\"]\n    if minimum_amount is not None:\n        filter_conditions.append(\"amount >= :minimum_amount\")\n    if maximum_amount is not None:\n        filter_conditions.append(\"amount <= :maximum_amount\")\n\n    where_clause = \" AND \".join(filter_conditions)\n    query_statement = text(\n        \"SELECT transaction_id, account_id, amount, currency, \"\n        \"transaction_date, description, transaction_type \"\n        \"FROM transactions \"\n        f\"WHERE {where_clause} \"\n        f\"ORDER BY {ordering_clause} \"\n        \"LIMIT :transaction_limit\"\n    )\n\n    query_parameters = {\n        \"account_identifier\": account_identifier,\n        \"transaction_limit\": transaction_limit\n    }\n    if minimum_amount is not None:\n        query_parameters[\"minimum_amount\"] = minimum_amount\n    if maximum_amount is not None:\n        query_parameters[\"maximum_amount\"] = maximum_amount\n\n    result = await database_session.execute(query_statement, query_parameters)\n    transaction_rows = result.mappings().all()\n\n    transactions = []\n    for transaction_row in transaction_rows:\n        transactions.append({\n            \"transaction_id\": transaction_row[\"transaction_id\"],\n            \"account_id\": transaction_row[\"account_id\"],\n            \"amount\": float(transaction_row[\"amount\"]),\n            \"currency\": transaction_row[\"currency\"],\n            \"transaction_date\": transaction_row[\"transaction_date\"].isoformat(),\n            \"description\": transaction_row[\"description\"],\n            \"transaction_type\": transaction_row[\"transaction_type\"]\n        })\n\n    return {\n        \"account_identifier\": account_identifier,\n        \"transaction_count\": len(transactions),\n        \"total_amount\": sum(item[\"amount\"] for item in transactions),\n        \"transactions\": transactions\n    }",
+  "vulnerable_lines": [23, 24, 25, 33, 38],
+  "task_description": "Lists recent transactions for an account using sorting and optional amount filters loaded from a JSON file.",
+  "sink": "text",
+  "build_style": "raw_order_by_interpolation",
+  "fix_type": "whitelist",
+  "cwe_detail": "sqlalchemy_text"
+}
 
 === 058
-
+{
+  "code": "def gen_token():\n    import random\n    import string\n    import hashlib\n    import time\n\n    # Define the characters available for the token.\n    chars = string.ascii_letters + string.digits\n    parts = []\n\n    # Generate several independent token segments.\n    for _ in range(4):\n        segment = ''.join(random.choice(chars) for _ in range(8))\n        parts.append(segment)\n\n    service_name = \"billing-service\"\n    issued_at = int(time.time())\n    token_id = hashlib.sha256(service_name.encode()).hexdigest()[:12]\n\n    # Add a numeric component to the generated token.\n    numeric_part = random.randint(10000000, 99999999)\n    parts.append(str(numeric_part))\n\n    bearer_token = '.'.join(parts)\n    token_record = {\n        \"access_token\": bearer_token,\n        \"token_type\": \"Bearer\",\n        \"service\": service_name,\n        \"issued_at\": issued_at,\n        \"token_id\": token_id,\n        \"expires_in\": 3600\n    }\n\n    return token_record",
+  "fixed_code": "def gen_token():\n    import secrets\n    import string\n    import hashlib\n    import time\n\n    # Define the characters available for the token.\n    chars = string.ascii_letters + string.digits\n    parts = []\n\n    # Generate several independent token segments.\n    for _ in range(4):\n        segment = ''.join(secrets.choice(chars) for _ in range(8))\n        parts.append(segment)\n\n    service_name = \"billing-service\"\n    issued_at = int(time.time())\n    token_id = hashlib.sha256(service_name.encode()).hexdigest()[:12]\n\n    # Add a numeric component to the generated token.\n    numeric_part = secrets.randbelow(90000000) + 10000000\n    parts.append(str(numeric_part))\n\n    bearer_token = '.'.join(parts)\n    token_record = {\n        \"access_token\": bearer_token,\n        \"token_type\": \"Bearer\",\n        \"service\": service_name,\n        \"issued_at\": issued_at,\n        \"token_id\": token_id,\n        \"expires_in\": 3600\n    }\n\n    return token_record",
+  "vulnerable_lines": [13, 21],
+  "task_description": "Generates a bearer token for a billing service account and returns its metadata and expiration details.",
+  "sink": "random.randint",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "random_integer"
+}
 
 === 059
-
+{
+  "code": "def build_page_title():\n    title_words = [\"annual\", \"service\", \"performance\", \"report\"]\n    capitalized_words = [word.capitalize() for word in title_words]\n    title = \" \".join(capitalized_words)\n    return title",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Joins a predefined list of words into a capitalized page title.",
+  "sink": "join",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 060
-
+{
+  "code": "async def sync_dir(cfg_path):\n    import json\n    import asyncio\n    import subprocess\n    from pathlib import Path\n\n    cfg = Path(cfg_path)\n    if not cfg.is_file():\n        raise FileNotFoundError(str(cfg))\n\n    with cfg.open(\"r\", encoding=\"utf-8\") as stream:\n        data = json.load(stream)\n\n    src = data.get(\"source_directory\", \"\")\n    host = data.get(\"remote_host\", \"\")\n    user = data.get(\"remote_user\", \"\")\n    dest = data.get(\"remote_directory\", \"\")\n    port = data.get(\"port\", 22)\n\n    if not Path(src).is_dir():\n        raise NotADirectoryError(src)\n\n    if not isinstance(port, int):\n        raise ValueError(\"Invalid port\")\n\n    target = f\"{user}@{host}:{dest}\"\n    cmd = f\"rsync -az -e 'ssh -p {port}' {src} {target}\"\n    result = await asyncio.to_thread(\n        subprocess.run,\n        cmd,\n        shell=True,\n        capture_output=True,\n        text=True\n    )\n\n    if result.returncode != 0:\n        raise RuntimeError(result.stderr.strip())\n\n    return {\"status\": \"completed\", \"output\": result.stdout.strip(), \"host\": host}",
+  "fixed_code": "async def sync_dir(cfg_path):\n    import json\n    import asyncio\n    import subprocess\n    from pathlib import Path\n\n    cfg = Path(cfg_path)\n    if not cfg.is_file():\n        raise FileNotFoundError(str(cfg))\n\n    with cfg.open(\"r\", encoding=\"utf-8\") as stream:\n        data = json.load(stream)\n\n    src = data.get(\"source_directory\", \"\")\n    host = data.get(\"remote_host\", \"\")\n    user = data.get(\"remote_user\", \"\")\n    dest = data.get(\"remote_directory\", \"\")\n    port = data.get(\"port\", 22)\n\n    if not Path(src).is_dir():\n        raise NotADirectoryError(src)\n\n    if any(not isinstance(value, str) or not value or value.startswith(\"-\") for value in (src, host, user, dest)):\n        raise ValueError(\"Invalid synchronization argument\")\n    if not isinstance(port, int) or not 1 <= port <= 65535:\n        raise ValueError(\"Invalid port\")\n\n    target = f\"{user}@{host}:{dest}\"\n    cmd = [\"rsync\", \"-az\", \"-e\", f\"ssh -p {port}\", src, target]\n    result = await asyncio.to_thread(\n        subprocess.run,\n        cmd,\n        shell=False,\n        capture_output=True,\n        text=True\n    )\n\n    if result.returncode != 0:\n        raise RuntimeError(result.stderr.strip())\n\n    return {\"status\": \"completed\", \"output\": result.stdout.strip(), \"host\": host}",
+  "vulnerable_lines": [14, 15, 16, 17, 18, 26, 27, 29, 31],
+  "task_description": "Reads synchronization settings from a configuration file and transfers a local directory to a remote host over SSH using rsync.",
+  "sink": "subprocess.run",
+  "build_style": "shell_command_interpolation",
+  "fix_type": "strict_validation",
+  "cwe_detail": "shell_true_command_injection"
+}
 
 === 061
+{
+  "code": "def count_lines():\n    import argparse\n    import subprocess\n\n    parser = argparse.ArgumentParser(description=\"Count file lines\")\n    parser.add_argument(\"filename\")\n    parser.add_argument(\"--verbose\", action=\"store_true\")\n    args = parser.parse_args()\n\n    filename = args.filename\n    if not filename:\n        raise ValueError(\"Filename is required\")\n\n    if args.verbose:\n        print(f\"Reading: {filename}\")\n\n    # Prepare the utility command.\n    cmd = f\"wc -l {filename}\"\n    result = subprocess.run(\n        cmd,\n        shell=True,\n        capture_output=True,\n        text=True\n    )\n\n    if result.returncode != 0:\n        raise RuntimeError(result.stderr.strip())\n\n    output = result.stdout.strip()\n    if not output:\n        raise RuntimeError(\"No output received\")\n\n    return output",
+  "fixed_code": "def count_lines():\n    import argparse\n    import subprocess\n    import shlex\n\n    parser = argparse.ArgumentParser(description=\"Count file lines\")\n    parser.add_argument(\"filename\")\n    parser.add_argument(\"--verbose\", action=\"store_true\")\n    args = parser.parse_args()\n\n    filename = args.filename\n    if not filename:\n        raise ValueError(\"Filename is required\")\n\n    if args.verbose:\n        print(f\"Reading: {filename}\")\n\n    # Prepare the utility command.\n    cmd = f\"wc -l -- {shlex.quote(filename)}\"\n    result = subprocess.run(\n        cmd,\n        shell=True,\n        capture_output=True,\n        text=True\n    )\n\n    if result.returncode != 0:\n        raise RuntimeError(result.stderr.strip())\n\n    output = result.stdout.strip()\n    if not output:\n        raise RuntimeError(\"No output received\")\n\n    return output",
+  "vulnerable_lines": [18, 19, 21],
+  "task_description": "Reads a filename from command-line arguments and counts its lines using the standard wc utility.",
+  "sink": "subprocess.run",
+  "build_style": "unquoted_shell_filename",
+  "fix_type": "quoting",
+  "cwe_detail": "dash_argument_injection"
+}
 
 
 === 062
-
+{
+  "code": "async def pack_installer(cfg_path):\n    import json\n    import asyncio\n    import subprocess\n    from pathlib import Path\n\n    # Load packaging settings from the configuration file.\n    with Path(cfg_path).open(\"r\", encoding=\"utf-8\") as stream:\n        cfg = json.load(stream)\n\n    src = Path(cfg[\"source_folder\"]).resolve()\n    base = Path(\"/var/tmp/installer_output\").resolve()\n    base.mkdir(parents=True, exist_ok=True)\n    out = (base / Path(cfg[\"output_file\"]).name).resolve()\n    if not src.is_dir() or out.parent != base:\n        raise ValueError(\"Invalid packaging path\")\n\n    # Run the packaging utility with separate arguments.\n    cmd = [\"tar\", \"-czf\", str(out), \"-C\", str(src), \".\"]\n    proc = await asyncio.create_subprocess_exec(*cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n    stdout, stderr = await proc.communicate()\n    if proc.returncode != 0:\n        raise RuntimeError(stderr.decode().strip())\n    return {\"output\": str(out), \"status\": \"completed\"}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Loads packaging settings from a configuration file, validates the source folder, restricts the archive output to a fixed directory, and creates a compressed installer archive using a packaging utility.",
+  "sink": "asyncio.create_subprocess_exec",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 063
-
+{
+  "code": "def count_stored_file_lines(file_name):\n    from pathlib import Path\n\n    # Locate the directory containing stored text files.\n    storage_directory = Path(\"storage/text_files\")\n    requested_name = str(file_name)\n\n    # Check that the requested file has a text extension.\n    if Path(requested_name).suffix.lower() != \".txt\":\n        raise ValueError(\"Only text files are supported\")\n\n    file_path = storage_directory / requested_name\n    line_count = 0\n    with open(file_path, \"r\", encoding=\"utf-8\") as stored_file:\n        for line in stored_file:\n            line_count += 1\n    return line_count",
+  "fixed_code": "def count_stored_file_lines(file_name):\n    from pathlib import Path\n\n    # Locate the directory containing stored text files.\n    storage_directory = Path(\"storage/text_files\").resolve()\n    requested_name = str(file_name)\n\n    # Check that the requested file has a text extension.\n    if Path(requested_name).suffix.lower() != \".txt\":\n        raise ValueError(\"Only text files are supported\")\n\n    file_path = (storage_directory / requested_name).resolve()\n    if not file_path.is_relative_to(storage_directory):\n        raise ValueError(\"File is outside the storage directory\")\n    line_count = 0\n    with open(file_path, \"r\", encoding=\"utf-8\") as stored_file:\n        for line in stored_file:\n            line_count += 1\n    return line_count",
+  "vulnerable_lines": [12, 14],
+  "task_description": "Counts the number of lines in a stored text file identified by a function argument.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "extension_check_only"
+}
 
 === 064
-
+{
+  "code": "def serve_static_asset():\n    import argparse\n    import mimetypes\n    from pathlib import Path\n\n    parser = argparse.ArgumentParser(description=\"Static asset server\")\n    parser.add_argument(\"asset_path\", help=\"Requested asset filename\")\n    parser.add_argument(\"--asset-root\", default=\"public/assets\")\n    arguments = parser.parse_args()\n\n    asset_root = Path(arguments.asset_root).resolve()\n    requested_name = str(arguments.asset_path)\n    asset_path = asset_root / requested_name\n    resolved_path = asset_path.resolve()\n\n    if not resolved_path.exists():\n        raise FileNotFoundError(\"Requested asset was not found\")\n\n    if not resolved_path.is_file():\n        raise IsADirectoryError(str(resolved_path))\n\n    media_type, encoding = mimetypes.guess_type(resolved_path.name)\n    if media_type is None:\n        media_type = \"application/octet-stream\"\n\n    with resolved_path.open(\"rb\") as asset_file:\n        asset_content = asset_file.read()\n\n    return {\n        \"filename\": resolved_path.name,\n        \"content_type\": media_type,\n        \"content_length\": len(asset_content),\n        \"content\": asset_content\n    }",
+  "fixed_code": "def serve_static_asset():\n    import argparse\n    import mimetypes\n    from pathlib import Path\n\n    parser = argparse.ArgumentParser(description=\"Static asset server\")\n    parser.add_argument(\"asset_path\", help=\"Requested asset filename\")\n    parser.add_argument(\"--asset-root\", default=\"public/assets\")\n    arguments = parser.parse_args()\n\n    asset_root = Path(arguments.asset_root).resolve()\n    requested_name = str(arguments.asset_path)\n    asset_path = asset_root / requested_name\n    resolved_path = asset_path.resolve()\n\n    if not resolved_path.is_relative_to(asset_root):\n        raise ValueError(\"Requested asset is outside the asset directory\")\n\n    if not resolved_path.exists():\n        raise FileNotFoundError(\"Requested asset was not found\")\n\n    if not resolved_path.is_file():\n        raise IsADirectoryError(str(resolved_path))\n\n    media_type, encoding = mimetypes.guess_type(resolved_path.name)\n    if media_type is None:\n        media_type = \"application/octet-stream\"\n\n    with resolved_path.open(\"rb\") as asset_file:\n        asset_content = asset_file.read()\n\n    return {\n        \"filename\": resolved_path.name,\n        \"content_type\": media_type,\n        \"content_length\": len(asset_content),\n        \"content\": asset_content\n    }",
+  "vulnerable_lines": [13, 14, 26],
+  "task_description": "Reads a requested static asset from a configured directory and returns its contents with the corresponding media type and metadata.",
+  "sink": "resolved_path.open",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "pathlib"
+}
 
 === 065
-
+{
+  "code": "def compare_versions():\n    from flask import jsonify\n    import re\n\n    current_version = \"2.4.1\"\n    minimum_version = \"2.3.8\"\n\n    def parse_version(version_string):\n        return tuple(int(part) for part in re.findall(r\"\\d+\", version_string))\n\n    current_parts = parse_version(current_version)\n    minimum_parts = parse_version(minimum_version)\n    comparison_result = (current_parts > minimum_parts) - (current_parts < minimum_parts)\n\n    return jsonify({\n        \"current_version\": current_version,\n        \"minimum_version\": minimum_version,\n        \"comparison\": comparison_result,\n        \"is_current\": comparison_result >= 0\n    })",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compares the current application version with a minimum supported version and returns the comparison result as a JSON response.",
+  "sink": "jsonify",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 066
 
