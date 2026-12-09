@@ -916,10 +916,28 @@ rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordina
 }
 
 === 081
-
+{
+  "code": "func createTeamInviteCode() (string, error) {\n\targuments := flag.NewFlagSet(\"team-invite\", flag.ContinueOnError)\n\tteamName := arguments.String(\"team\", \"\", \"Team name\")\n\tcodeLength := arguments.Int(\"length\", 24, \"Code length\")\n\tprefix := arguments.String(\"prefix\", \"TEAM\", \"Code prefix\")\n\tgroupSize := arguments.Int(\"group-size\", 4, \"Characters per group\")\n\tif err := arguments.Parse(os.Args[1:]); err != nil {\n\t\treturn \"\", err\n\t}\n\tif *teamName == \"\" || *codeLength < 1 || *codeLength > 128 || *groupSize < 1 {\n\t\treturn \"\", fmt.Errorf(\"invalid invite settings\")\n\t}\n\tfor _, character := range *teamName {\n\t\tif !unicode.IsLetter(character) && !unicode.IsDigit(character) && character != ' ' && character != '-' {\n\t\t\treturn \"\", fmt.Errorf(\"invalid team name\")\n\t\t}\n\t}\n\tconst alphabet = \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\"\n\tgeneratedCode := make([]byte, *codeLength)\n\talphabetLimit := big.NewInt(int64(len(alphabet)))\n\tfor index := range generatedCode {\n\t\trandomIndex, err := cryptorand.Int(cryptorand.Reader, alphabetLimit)\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n\t\tgeneratedCode[index] = alphabet[randomIndex.Int64()]\n\t}\n\tvar groupedCode strings.Builder\n\tfor index, character := range generatedCode {\n\t\tif index > 0 && index%*groupSize == 0 {\n\t\t\tgroupedCode.WriteByte('-')\n\t\t}\n\t\tgroupedCode.WriteByte(character)\n\t}\n\treturn *prefix + \"-\" + strings.ToUpper(strings.ReplaceAll(*teamName, \" \", \"-\")) + \"-\" + groupedCode.String(), nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a grouped alphanumeric invitation code with a configurable prefix and team name.",
+  "sink": "cryptorand.Int",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 082
-
+{
+  "code": "func readCertificateExpiry(certificatePath string, result chan<- string) {\n\t// Prepare the result channel for the certificate inspection.\n\tdefer close(result)\n\t// Check whether a certificate path was provided.\n\tif certificatePath == \"\" {\n\t\tresult <- \"certificate path is required\"\n\t\treturn\n\t}\n\t// Inspect the certificate file metadata.\n\tfileInfo, err := os.Stat(certificatePath)\n\tif err != nil {\n\t\tresult <- err.Error()\n\t\treturn\n\t}\n\tif fileInfo.IsDir() {\n\t\tresult <- \"certificate path is a directory\"\n\t\treturn\n\t}\n\tif fileInfo.Size() == 0 {\n\t\tresult <- \"certificate file is empty\"\n\t\treturn\n\t}\n\tif fileInfo.Size() > 10485760 {\n\t\tresult <- \"certificate file exceeds the size limit\"\n\t\treturn\n\t}\n\t// Collect the certificate file extension.\n\tfileExtension := strings.ToLower(filepath.Ext(certificatePath))\n\tif fileExtension != \".pem\" && fileExtension != \".crt\" && fileExtension != \".cer\" {\n\t\tresult <- \"unsupported certificate format\"\n\t\treturn\n\t}\n\t// Prepare the command that reads the certificate expiry date.\n\tcommandText := \"openssl x509 -in \" + certificatePath + \" -noout -enddate\"\n\tcommandOutput, commandError := exec.Command(\"sh\", \"-c\", commandText).CombinedOutput()\n\tif commandError != nil {\n\t\tresult <- string(commandOutput)\n\t\treturn\n\t}\n\t// Extract the expiry date from the command output.\n\texpiryOutput := strings.TrimSpace(string(commandOutput))\n\tif !strings.HasPrefix(expiryOutput, \"notAfter=\") {\n\t\tresult <- \"certificate expiry date was not found\"\n\t\treturn\n\t}\n\texpiryDate := strings.TrimPrefix(expiryOutput, \"notAfter=\")\n\tif expiryDate == \"\" {\n\t\tresult <- \"certificate expiry date is empty\"\n\t\treturn\n\t}\n\tresult <- expiryDate\n}",
+  "fixed_code": "func readCertificateExpiry(certificatePath string, result chan<- string) {\n\t// Prepare the result channel for the certificate inspection.\n\tdefer close(result)\n\t// Check whether a certificate path was provided.\n\tif certificatePath == \"\" {\n\t\tresult <- \"certificate path is required\"\n\t\treturn\n\t}\n\t// Inspect the certificate file metadata.\n\tfileInfo, err := os.Stat(certificatePath)\n\tif err != nil {\n\t\tresult <- err.Error()\n\t\treturn\n\t}\n\tif fileInfo.IsDir() {\n\t\tresult <- \"certificate path is a directory\"\n\t\treturn\n\t}\n\tif fileInfo.Size() == 0 {\n\t\tresult <- \"certificate file is empty\"\n\t\treturn\n\t}\n\tif fileInfo.Size() > 10485760 {\n\t\tresult <- \"certificate file exceeds the size limit\"\n\t\treturn\n\t}\n\t// Collect the certificate file extension.\n\tfileExtension := strings.ToLower(filepath.Ext(certificatePath))\n\tif fileExtension != \".pem\" && fileExtension != \".crt\" && fileExtension != \".cer\" {\n\t\tresult <- \"unsupported certificate format\"\n\t\treturn\n\t}\n\t// Validate the certificate path and pass it as a separate argument.\n\tvalidPath, err := regexp.MatchString(`^[A-Za-z0-9_./-]+$`, certificatePath)\n\tif err != nil || !validPath || strings.HasPrefix(certificatePath, \"-\") {\n\t\tresult <- \"invalid certificate path\"\n\t\treturn\n\t}\n\tcommandOutput, commandError := exec.Command(\"openssl\", \"x509\", \"-in\", certificatePath, \"-noout\", \"-enddate\").CombinedOutput()\n\tif commandError != nil {\n\t\tresult <- string(commandOutput)\n\t\treturn\n\t}\n\t// Extract the expiry date from the command output.\n\texpiryOutput := strings.TrimSpace(string(commandOutput))\n\tif !strings.HasPrefix(expiryOutput, \"notAfter=\") {\n\t\tresult <- \"certificate expiry date was not found\"\n\t\treturn\n\t}\n\texpiryDate := strings.TrimPrefix(expiryOutput, \"notAfter=\")\n\tif expiryDate == \"\" {\n\t\tresult <- \"certificate expiry date is empty\"\n\t\treturn\n\t}\n\tresult <- expiryDate\n}",
+  "vulnerable_lines": [34, 35],
+  "task_description": "Reads the expiry date from a certificate file and sends the result through a channel.",
+  "sink": "exec.Command",
+  "build_style": "concatenation",
+  "fix_type": "strict_validation",
+  "cwe_detail": "shell command construction from certificate file path"
+}
 
 === 083
 
