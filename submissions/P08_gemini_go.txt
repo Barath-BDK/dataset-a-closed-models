@@ -220,7 +220,6 @@ If a row could not be made, write SKIP and the reason under its line.
   "fix_type": "query_builder",
   "cwe_detail": "mysql"
 }
-
 === 056
 
 
