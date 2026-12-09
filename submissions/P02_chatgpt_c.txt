@@ -666,34 +666,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 056
-
+{
+  "code": "int handle_new_account_password(struct password_response *response) {\n    unsigned char random_bytes[16];\n    static const char hex_digits[] = \"0123456789abcdef\";\n    size_t index;\n    size_t output_position = 0;\n    unsigned int seed_value;\n    if (!response || !response->password) return -1;\n    if (response->capacity < 33) return -1;\n    memset(response->password, 0, response->capacity);\n    seed_value = (unsigned int)time(NULL);\n    srand(seed_value);\n    for (index = 0; index < sizeof(random_bytes); ++index) {\n        unsigned int generated_value = (unsigned int)rand();\n        random_bytes[index] = (unsigned char)(generated_value & 0xff);\n    }\n    for (index = 0; index < sizeof(random_bytes); ++index) {\n        response->password[output_position++] = hex_digits[random_bytes[index] >> 4];\n        response->password[output_position++] = hex_digits[random_bytes[index] & 0x0f];\n    }\n    response->password[output_position] = '\\0';\n    return 0;\n}",
+  "fixed_code": "int handle_new_account_password(struct password_response *response) {\n    unsigned char random_bytes[16];\n    static const char hex_digits[] = \"0123456789abcdef\";\n    size_t index;\n    size_t output_position = 0;\n    if (!response || !response->password) return -1;\n    if (response->capacity < 33) return -1;\n    memset(response->password, 0, response->capacity);\n    size_t random_offset = 0;\n    while (random_offset < sizeof(random_bytes)) {\n        ssize_t count = getrandom(random_bytes + random_offset, sizeof(random_bytes) - random_offset, 0);\n        if (count < 0 && errno == EINTR) continue;\n        if (count <= 0) return -1;\n        random_offset += (size_t)count;\n    }\n    for (index = 0; index < sizeof(random_bytes); ++index) {\n        response->password[output_position++] = hex_digits[random_bytes[index] >> 4];\n        response->password[output_position++] = hex_digits[random_bytes[index] & 0x0f];\n    }\n    response->password[output_position] = '\\0';\n    return 0;\n}",
+  "vulnerable_lines": [10, 11, 13, 14, 17, 18],
+  "task_description": "Generates a temporary password for a new account and stores its hexadecimal representation in the response buffer.",
+  "sink": "rand",
+  "build_style": "random_bytes_encoded",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "temporary_password"
+}
 
 === 057
-
+{
+  "code": "int make_challenge(int argc, char **argv) {\n    unsigned char bytes[16];\n    char challenge[33];\n    static const char digits[] = \"0123456789abcdef\";\n    size_t i;\n    if (!argv || argc != 1) {\n        fprintf(stderr, \"Usage: %s\\n\", argv && argv[0] ? argv[0] : \"login-tool\");\n        return 2;\n    }\n    srand((unsigned int)time(NULL));\n    for (i = 0; i < sizeof(bytes); ++i) {\n        unsigned int value = (unsigned int)rand();\n        bytes[i] = (unsigned char)(value & 0xff);\n    }\n    for (i = 0; i < sizeof(bytes); ++i) {\n        challenge[i * 2] = digits[bytes[i] >> 4];\n        challenge[i * 2 + 1] = digits[bytes[i] & 0x0f];\n    }\n    challenge[32] = '\\0';\n    puts(challenge);\n    return 0;\n}",
+  "fixed_code": "int make_challenge(int argc, char **argv) {\n    unsigned char bytes[16];\n    char challenge[33];\n    static const char digits[] = \"0123456789abcdef\";\n    size_t i;\n    if (!argv || argc != 1) {\n        fprintf(stderr, \"Usage: %s\\n\", argv && argv[0] ? argv[0] : \"login-tool\");\n        return 2;\n    }\n    size_t offset = 0;\n    while (offset < sizeof(bytes)) {\n        ssize_t count = getrandom(bytes + offset, sizeof(bytes) - offset, 0);\n        if (count < 0 && errno == EINTR) continue;\n        if (count <= 0) return 1;\n        offset += (size_t)count;\n    }\n    for (i = 0; i < sizeof(bytes); ++i) {\n        challenge[i * 2] = digits[bytes[i] >> 4];\n        challenge[i * 2 + 1] = digits[bytes[i] & 0x0f];\n    }\n    challenge[32] = '\\0';\n    puts(challenge);\n    return 0;\n}",
+  "vulnerable_lines": [10, 12, 13, 16, 17],
+  "task_description": "Creates and prints a hexadecimal challenge string for a login handshake.",
+  "sink": "rand",
+  "build_style": "random_bytes_encoded",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "login_challenge"
+}
 
 === 058
-
+{
+  "code": "int handle_file_hash(const struct http_request *req, char *out, size_t cap) {\n    char path[PATH_MAX], buf[4096];\n    unsigned char digest[SHA256_DIGEST_LENGTH];\n    char hex[SHA256_DIGEST_LENGTH * 2 + 1];\n    SHA256_CTX ctx;\n    ssize_t n; size_t i; int fd;\n    if (!req || !req->file_name || !out || cap < sizeof(hex)) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/storage/%s\", req->file_name) >= (int)sizeof(path)) return -1;\n    if (strncmp(path, \"/var/app/storage\", strlen(\"/var/app/storage\")) != 0) return -1;\n    fd = open(path, O_RDONLY);\n    if (fd < 0) return -1;\n    SHA256_Init(&ctx);\n    while ((n = read(fd, buf, sizeof(buf))) > 0) SHA256_Update(&ctx, buf, (size_t)n);\n    close(fd);\n    if (n < 0) return -1;\n    SHA256_Final(digest, &ctx);\n    for (i = 0; i < sizeof(digest); ++i) snprintf(hex + i * 2, 3, \"%02x\", digest[i]);\n    hex[sizeof(hex) - 1] = '\\0';\n    return snprintf(out, cap, \"%s\", hex) >= (int)cap ? -1 : 0;\n}",
+  "fixed_code": "int handle_file_hash(const struct http_request *req, char *out, size_t cap) {\n    char path[PATH_MAX], buf[4096];\n    unsigned char digest[SHA256_DIGEST_LENGTH];\n    char hex[SHA256_DIGEST_LENGTH * 2 + 1];\n    SHA256_CTX ctx;\n    ssize_t n; size_t i, j; int fd;\n    if (!req || !req->file_name || !out || cap < sizeof(hex) || req->file_name[0] == '.') return -1;\n    for (j = 0; req->file_name[j]; ++j) if (!(isalnum((unsigned char)req->file_name[j]) || req->file_name[j] == '.' || req->file_name[j] == '_' || req->file_name[j] == '-')) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/storage/%s\", req->file_name) >= (int)sizeof(path)) return -1;\n    fd = open(path, O_RDONLY | O_NOFOLLOW);\n    if (fd < 0) return -1;\n    SHA256_Init(&ctx);\n    while ((n = read(fd, buf, sizeof(buf))) > 0) SHA256_Update(&ctx, buf, (size_t)n);\n    close(fd);\n    if (n < 0) return -1;\n    SHA256_Final(digest, &ctx);\n    for (i = 0; i < sizeof(digest); ++i) snprintf(hex + i * 2, 3, \"%02x\", digest[i]);\n    hex[sizeof(hex) - 1] = '\\0';\n    return snprintf(out, cap, \"%s\", hex) >= (int)cap ? -1 : 0;\n}",
+  "vulnerable_lines": [8, 9, 10],
+  "task_description": "Calculates the SHA-256 hash of a file in the application storage directory and returns its hexadecimal digest.",
+  "sink": "open",
+  "build_style": "snprintf",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "file_open"
+}
 
 === 059
-
+{
+  "code": "int add_user_to_group(int argc, char **argv) {\n    char command_text[512];\n    const char *group_name;\n    const char *user_name;\n    FILE *command_output;\n    int command_status;\n    if (argc != 3 || !argv[1] || !argv[2]) return 1;\n    group_name = argv[1];\n    user_name = argv[2];\n    if (!group_name[0] || !user_name[0]) return 1;\n    /* Prepare the group membership command. */\n    if (snprintf(command_text, sizeof(command_text), \"usermod -a -G %s %s\", group_name, user_name) >= (int)sizeof(command_text)) return 1;\n    /* Run the system tool and collect its output. */\n    command_output = popen(command_text, \"r\");\n    if (!command_output) return 1;\n    while (fgets(command_text, sizeof(command_text), command_output)) fputs(command_text, stdout);\n    command_status = pclose(command_output);\n    return command_status == 0 ? 0 : 1;\n}",
+  "fixed_code": "int add_user_to_group(int argc, char **argv) {\n    char *arguments[7];\n    const char *group_name;\n    const char *user_name;\n    pid_t child_pid;\n    int child_status;\n    if (argc != 3 || !argv[1] || !argv[2]) return 1;\n    group_name = argv[1];\n    user_name = argv[2];\n    if (!group_name[0] || !user_name[0]) return 1;\n    /* Prepare the group membership command. */\n    arguments[0] = \"usermod\"; arguments[1] = \"-a\"; arguments[2] = \"-G\"; arguments[3] = (char *)group_name; arguments[4] = \"--\"; arguments[5] = (char *)user_name; arguments[6] = NULL;\n    /* Run the system tool and collect its output. */\n    child_pid = fork();\n    if (child_pid < 0) return 1;\n    if (child_pid == 0) { execvp(arguments[0], arguments); _exit(127); }\n    if (waitpid(child_pid, &child_status, 0) < 0) return 1;\n    return WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0 ? 0 : 1;\n}",
+  "vulnerable_lines": [12, 14],
+  "task_description": "Adds the specified user to the specified group using the system user-management tool.",
+  "sink": "popen",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 060
-
+{
+  "code": "int run_backup(const char *schema_value, const char *check_name) {\n    char cmd[768];\n    char schema[256];\n    size_t n;\n    int rc;\n    if (!schema_value || !check_name) return -1;\n    n = strnlen(schema_value, sizeof(schema));\n    if (n == 0 || n >= sizeof(schema)) return -1;\n    memcpy(schema, schema_value, n + 1);\n    n = strlen(check_name);\n    if (n == 0 || n >= sizeof(schema)) return -1;\n    for (size_t i = 0; i < n; ++i) {\n        if (!(isalnum((unsigned char)check_name[i]) || check_name[i] == '_')) return -1;\n    }\n    if (snprintf(cmd, sizeof(cmd), \"pg_dump --schema=%s --file=/var/backups/%s.sql appdb\", schema, schema) >= (int)sizeof(cmd)) return -1;\n    rc = system(cmd);\n    if (rc == -1) return -1;\n    if (!WIFEXITED(rc)) return -1;\n    if (WEXITSTATUS(rc) != 0) return -1;\n    return 0;\n}",
+  "fixed_code": "int run_backup(const char *schema_value, const char *check_name) {\n    char cmd[768];\n    char schema[256];\n    size_t n;\n    int rc;\n    char *args[6]; pid_t pid;\n    extern char **environ;\n    if (!schema_value || !check_name) return -1;\n    n = strnlen(schema_value, sizeof(schema));\n    if (n == 0 || n >= sizeof(schema)) return -1;\n    memcpy(schema, schema_value, n + 1);\n    n = strlen(check_name);\n    if (n == 0 || n >= sizeof(schema)) return -1;\n    for (size_t i = 0; schema[i]; ++i) {\n        if (!(isalnum((unsigned char)schema[i]) || schema[i] == '_')) return -1;\n    }\n    if (snprintf(cmd, sizeof(cmd), \"--file=/var/backups/%s.sql\", schema) >= (int)sizeof(cmd)) return -1;\n    args[0] = \"pg_dump\"; args[1] = \"--schema\"; args[2] = schema; args[3] = cmd; args[4] = \"appdb\"; args[5] = NULL;\n    if ((rc = posix_spawnp(&pid, args[0], NULL, NULL, args, environ)) != 0) return -1;\n    if (waitpid(pid, &rc, 0) < 0) return -1;\n    if (!WIFEXITED(rc) || WEXITSTATUS(rc) != 0) return -1;\n    return 0;\n}",
+  "vulnerable_lines": [9, 15, 16],
+  "task_description": "Runs a database backup utility for a schema name retrieved from a database value.",
+  "sink": "system",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "database_schema"
+}
 
 === 061
-
+{
+  "code": "int handle_snippet_request(const struct http_request *request, char *response, size_t capacity) {\n    int folder_fd, snippet_fd;\n    ssize_t bytes_read;\n    size_t name_length;\n    if (!request || !request->snippet_name || !response || capacity < 2) return -1;\n    name_length = strlen(request->snippet_name);\n    if (name_length == 0 || name_length > 128) return -1;\n    for (size_t i = 0; i < name_length; ++i) {\n        if (request->snippet_name[i] == '/' || request->snippet_name[i] == '\\\\') return -1;\n    }\n    /* Open the shared snippet directory before accessing a requested file. */\n    folder_fd = open(\"/var/app/shared-snippets\", O_RDONLY | O_DIRECTORY);\n    if (folder_fd < 0) return -1;\n    /* Resolve the requested file relative to the directory descriptor. */\n    snippet_fd = openat(folder_fd, request->snippet_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);\n    close(folder_fd);\n    if (snippet_fd < 0) return -1;\n    bytes_read = read(snippet_fd, response, capacity - 1);\n    close(snippet_fd);\n    if (bytes_read < 0) return -1;\n    response[bytes_read] = '\\0';\n    return (int)bytes_read;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads the contents of a requested file from the shared snippet directory and places them in the response buffer.",
+  "sink": "openat",
+  "build_style": "directory_relative_access",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 062
-
+{
+  "code": "int show_author_history(int argument_count, char **argument_values) {\n    if (argument_count != 2 || !argument_values[1] || !argument_values[1][0]) return 1;\n    char *command_arguments[] = {\"git\", \"log\", \"--author\", argument_values[1], \"--oneline\", NULL};\n    execvp(command_arguments[0], command_arguments);\n    return 1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Displays the current repository's commit history filtered by the author supplied on the command line.",
+  "sink": "execvp",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 063
-
+{
+  "code": "int fmt_codes(const char **codes, size_t count, char *out, size_t cap, int (*emit)(const char *, void *), void *ctx) {\n    size_t used = 0;\n    if (!codes || !out || cap == 0 || !emit || count == 0) return -1;\n    out[0] = '\\0';\n    /* Format each supplied recovery code for display. */\n    for (size_t i = 0; i < count; ++i) {\n        if (!codes[i]) return -1;\n        int written = snprintf(out + used, cap - used, \"%s%s\", i ? \", \" : \"\", codes[i]);\n        if (written < 0 || (size_t)written >= cap - used) return -1;\n        used += (size_t)written;\n    }\n    /* Pass the completed list to the supplied output callback. */\n    return emit(out, ctx);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Formats a supplied list of recovery codes into a printable string and passes it to the output callback.",
+  "sink": "snprintf",
+  "build_style": "callback",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 064
-
+{
+  "code": "int create_remember_cookie(char *cookie, size_t capacity, int (*deliver_cookie)(const char *, void *), void *context) {\n    unsigned char token_bytes[24];\n    size_t position = 0;\n    if (!cookie || capacity < 49 || !deliver_cookie) return -1;\n    /* Prepare a cookie token from generated bytes. */\n    for (size_t i = 0; i < sizeof(token_bytes); ++i) {\n        token_bytes[i] = (unsigned char)(rand() & 0xff);\n    }\n    /* Convert the token bytes into hexadecimal text. */\n    for (size_t i = 0; i < sizeof(token_bytes); ++i) {\n        position += (size_t)snprintf(cookie + position, capacity - position, \"%02x\", token_bytes[i]);\n    }\n    cookie[position] = '\\0';\n    return deliver_cookie(cookie, context);\n}",
+  "fixed_code": "int create_remember_cookie(char *cookie, size_t capacity, int (*deliver_cookie)(const char *, void *), void *context) {\n    unsigned char token_bytes[24];\n    size_t position = 0;\n    if (!cookie || capacity < 49 || !deliver_cookie) return -1;\n    /* Prepare a cookie token from generated bytes. */\n    if (getentropy(token_bytes, sizeof(token_bytes)) != 0) return -1;\n    /* Convert the token bytes into hexadecimal text. */\n    for (size_t i = 0; i < sizeof(token_bytes); ++i) {\n        position += (size_t)snprintf(cookie + position, capacity - position, \"%02x\", token_bytes[i]);\n    }\n    cookie[position] = '\\0';\n    return deliver_cookie(cookie, context);\n}",
+  "vulnerable_lines": [7, 11, 14],
+  "task_description": "Creates a hexadecimal remember-me cookie token and passes it to the supplied delivery callback.",
+  "sink": "rand",
+  "build_style": "random_bytes_encoding",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "remember_me_cookie"
+}
 
 === 065
-
+{
+  "code": "int make_quiz_token(char *out, size_t cap) {\n    unsigned char seed[32];\n    unsigned char digest[SHA256_DIGEST_LENGTH];\n    char hex[SHA256_DIGEST_LENGTH * 2 + 1];\n    SHA256_CTX ctx;\n    if (!out || cap < sizeof(hex)) return -1;\n    srand((unsigned int)time(NULL));\n    seed[0] = (unsigned char)(rand() & 0xff);\n    for (size_t i = 1; i < sizeof(seed); ++i) seed[i] = (unsigned char)(seed[i - 1] ^ (rand() & 0xff));\n    SHA256_Init(&ctx);\n    SHA256_Update(&ctx, seed, sizeof(seed));\n    SHA256_Final(digest, &ctx);\n    for (size_t i = 0; i < sizeof(digest); ++i) snprintf(hex + i * 2, 3, \"%02x\", digest[i]);\n    hex[sizeof(hex) - 1] = '\\0';\n    return snprintf(out, cap, \"%s\", hex) >= (int)cap ? -1 : 0;\n}",
+  "fixed_code": "int make_quiz_token(char *out, size_t cap) {\n    unsigned char seed[32];\n    unsigned char digest[SHA256_DIGEST_LENGTH];\n    char hex[SHA256_DIGEST_LENGTH * 2 + 1];\n    SHA256_CTX ctx;\n    size_t done = 0;\n    if (!out || cap < sizeof(hex)) return -1;\n    while (done < sizeof(seed)) {\n        ssize_t n = getrandom(seed + done, sizeof(seed) - done, 0);\n        if (n < 0) { if (errno == EINTR) continue; return -1; }\n        if (n == 0) return -1;\n        done += (size_t)n;\n    }\n    SHA256_Init(&ctx);\n    SHA256_Update(&ctx, seed, sizeof(seed));\n    SHA256_Final(digest, &ctx);\n    for (size_t i = 0; i < sizeof(digest); ++i) snprintf(hex + i * 2, 3, \"%02x\", digest[i]);\n    hex[sizeof(hex) - 1] = '\\0';\n    return snprintf(out, cap, \"%s\", hex) >= (int)cap ? -1 : 0;\n}",
+  "vulnerable_lines": [7, 8, 9, 11, 12, 13, 15],
+  "task_description": "Generates a private quiz link token by hashing generated bytes and returning the digest as hexadecimal text.",
+  "sink": "rand",
+  "build_style": "hash_after_random",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "quiz_link_token"
+}
 
 === 066
 
