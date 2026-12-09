@@ -630,18 +630,15 @@ rand.Perm(52) uses math/rand, but the function only shuffles cards for an ordina
 
 === 057
 {
-  "code": "func ins(db *sql.DB, pid int, uid int, load func(func(string))) {\n\tload(func(txt string) {\n\t\tq := \"INSERT INTO product_reviews (product_id, user_id, review_text) VALUES (\" + strconv.Itoa(pid) + \", \" + strconv.Itoa(uid) + \", '\" + txt + \"')\"\n\t\tdb.QueryRow(q)\n\t\tdb.QueryRow(\"UPDATE pending_reviews SET published = TRUE WHERE product_id = ? AND user_id = ?\", pid, uid)\n\t\tdb.QueryRow(\"INSERT INTO review_events (product_id, user_id, event_type) VALUES (?, ?, ?)\", pid, uid, \"published\")\n\t})\n}",
-  "fixed_code": "func ins(db *sql.DB, pid int, uid int, load func(func(string))) {\n\tload(func(txt string) {\n\t\tq := \"INSERT INTO product_reviews (product_id, user_id, review_text) VALUES (?, ?, ?)\"\n\t\tdb.QueryRow(q, pid, uid, txt)\n\t\tdb.QueryRow(\"UPDATE pending_reviews SET published = TRUE WHERE product_id = ? AND user_id = ?\", pid, uid)\n\t\tdb.QueryRow(\"INSERT INTO review_events (product_id, user_id, event_type) VALUES (?, ?, ?)\", pid, uid, \"published\")\n\t})\n}",
+  "code": "func convertDocument() error {\n\t// Convert the command-line document to PDF.\n\tcommandText := \"document-converter \" + os.Args[1] + \" output.pdf\"\n\treturn exec.Command(\"sh\", \"-c\", commandText).Run()\n}",
+  "fixed_code": "func convertDocument() error {\n\t// Convert the command-line document to PDF.\n\treturn exec.Command(\"document-converter\", \"--\", os.Args[1], \"output.pdf\").Run()\n}",
   "vulnerable_lines": [3, 4],
-  "task_description": "Inserts a stored product review, marks its pending record as published, and records the publication event.",
-  "sink": "db.QueryRow",
+  "task_description": "Converts a document specified on the command line into PDF format using an external document converter.",
+  "sink": "exec.Command",
   "build_style": "concatenation",
-  "fix_type": "bound_parameters",
-  "cwe_detail": "sql injection"
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "shell command construction from command-line input"
 }
-NOTE: Claude said vulnerable, but The function is vulnerable to SQL injection (CWE-89) because txt is concatenated into the SQL statement and executed through db.QueryRow(q).
-
-
 === 058
 {
   "code": "func saveReview(db *sql.DB, pid int, done chan error) {\n\tvar name string; db.QueryRow(\"SELECT name FROM products WHERE id = ?\", pid).Scan(&name)\n\tgo func() {\n\t\tq := \"INSERT INTO reviews (product_id, review) VALUES (\" + strconv.Itoa(pid) + \", '\" + name + \"')\"; _, err := db.Exec(q)\n\t\tdone <- err\n\t}()\n\tif err := <-done; err != nil { log.Printf(\"review insert failed: %v\", err) }\n}",
