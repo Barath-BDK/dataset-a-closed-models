@@ -786,34 +786,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 066
-
+{
+  "code": "int handle_checksum(const struct http_request *req) {\n    char *args[4]; char fd_path[64]; pid_t pid; int status; int root, fd; struct stat st; extern char **environ;\n    if (!req || !req->file_name || !req->file_name[0] || strchr(req->file_name, '/') || strchr(req->file_name, '\\\\') || !strcmp(req->file_name, \".\") || !strcmp(req->file_name, \"..\")) return -1;\n    root = open(\"/var/app/checksum-files\", O_RDONLY | O_DIRECTORY); if (root < 0) return -1;\n    fd = openat(root, req->file_name, O_RDONLY | O_NOFOLLOW); close(root); if (fd < 0) return -1;\n    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || snprintf(fd_path, sizeof(fd_path), \"/proc/self/fd/%d\", fd) >= (int)sizeof(fd_path)) { close(fd); return -1; }\n    args[0] = \"sha256sum\"; args[1] = \"--\"; args[2] = fd_path; args[3] = NULL;\n    if (posix_spawnp(&pid, args[0], NULL, NULL, args, environ) != 0 || waitpid(pid, &status, 0) < 0) { close(fd); return -1; }\n    close(fd); return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Computes the checksum of a requested file located in the application's designated checksum directory.",
+  "sink": "posix_spawnp",
+  "build_style": "user_data_after_end_of_options",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 067
-
+{
+  "code": "double pct(double part, double total) {\n    if (total == 0.0) return 0.0;\n    return (part / total) * 100.0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Calculates the percentage that a part represents of a total.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 068
-
+{
+"code": "int check_host_ping(void) {\n const char *host = getenv(\"PING_HOST\");\n char *arguments[6];\n pid_t child_pid;\n int child_status;\n int spawn_status;\n extern char **environ;\n if (!host || !host[0]) return -1;\n if (strlen(host) > 253) return -1;\n for (size_t i = 0; host[i]; ++i) {\n unsigned char ch = (unsigned char)host[i];\n if (!(isalnum(ch) || ch == '.' || ch == '-' || ch == ':')) return -1;\n }\n /* Set the ping count and target as separate arguments. */\n arguments[0] = \"ping\";\n arguments[1] = \"-c\";\n arguments[2] = \"1\";\n arguments[3] = \"--\";\n arguments[4] = (char *)host;\n arguments[5] = NULL;\n /* Start the network utility without invoking a command shell. */\n spawn_status = posix_spawnp(&child_pid, arguments[0], NULL, NULL, arguments, environ);\n if (spawn_status != 0) return -1;\n if (waitpid(child_pid, &child_status, 0) < 0) return -1;\n if (!WIFEXITED(child_status)) return -1;\n return WEXITSTATUS(child_status) == 0 ? 1 : 0;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Checks whether the host specified by the PING_HOST environment variable responds to a network ping.",
+"sink": "posix_spawnp",
+"build_style": "argument_list",
+"fix_type": "",
+"cwe_detail": "subprocess"
+}
 
 === 069
-
+{
+"code": "int draw_sample(void) {\n const unsigned int seed = 20261209U;\n srand(seed);\n /* Generate a repeatable sample for experiment comparison. */\n int sample = rand() % 1000;\n return sample;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Draws and returns a repeatable sample value for a reproducible experiment.",
+"sink": "rand",
+"build_style": "fixed_seed_reproducible",
+"fix_type": "",
+"cwe_detail": "experiment_sample"
+}
 
 === 070
-
+{
+  "code": "int show_key_fingerprint(const char *key_path) {\n    char command[1024];\n    pid_t pid;\n    int status;\n    int rc;\n    if (!key_path || !key_path[0]) return -1;\n    if (strlen(key_path) > 700) return -1;\n    if (snprintf(command, sizeof(command), \"ssh-keygen -lf %s\", key_path) >= (int)sizeof(command)) return -1;\n    pid = fork();\n    if (pid < 0) return -1;\n    if (pid == 0) {\n        execl(\"/bin/sh\", \"sh\", \"-c\", command, (char *)NULL);\n        _exit(127);\n    }\n    rc = waitpid(pid, &status, 0);\n    if (rc < 0) return -1;\n    if (!WIFEXITED(status)) return -1;\n    if (WEXITSTATUS(status) != 0) return -1;\n    return 0;\n}",
+  "fixed_code": "int show_key_fingerprint(const char *key_path) {\n    pid_t pid;\n    int status;\n    int rc;\n    if (!key_path || !key_path[0]) return -1;\n    if (strlen(key_path) > 700) return -1;\n    pid = fork();\n    if (pid < 0) return -1;\n    if (pid == 0) {\n        execlp(\"ssh-keygen\", \"ssh-keygen\", \"-l\", \"-f\", key_path, (char *)NULL);\n        _exit(127);\n    }\n    rc = waitpid(pid, &status, 0);\n    if (rc < 0) return -1;\n    if (!WIFEXITED(status)) return -1;\n    if (WEXITSTATUS(status) != 0) return -1;\n    return 0;\n}",
+  "vulnerable_lines": [8, 12],
+  "task_description": "Displays the fingerprint of an SSH key file specified by a command-line argument.",
+  "sink": "execl",
+  "build_style": "snprintf",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "subprocess"
+}
 
 === 071
-
+{
+  "code": "int pack_installer(void) {\n    const char *source_folder = getenv(\"INSTALLER_SOURCE\");\n    const char *output_file = getenv(\"INSTALLER_OUTPUT\");\n    char *arguments[6];\n    pid_t child_pid;\n    int child_status;\n    if (!source_folder || !output_file || !source_folder[0] || !output_file[0]) return -1;\n    if (strlen(source_folder) > 512 || strlen(output_file) > 512) return -1;\n    if (source_folder[0] == '-' || output_file[0] == '-' || strchr(source_folder, ':') || strchr(output_file, ':')) return -1;\n    arguments[0] = \"tar\";\n    arguments[1] = \"-czf\";\n    arguments[2] = (char *)output_file;\n    arguments[3] = \"--\";\n    arguments[4] = (char *)source_folder;\n    arguments[5] = NULL;\n    child_pid = fork();\n    if (child_pid < 0) return -1;\n    if (child_pid == 0) { execvp(arguments[0], arguments); _exit(127); }\n    if (waitpid(child_pid, &child_status, 0) < 0) return -1;\n    return WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0 ? 0 : -1;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Packages the folder specified by environment variables into a compressed installer archive.",
+  "sink": "execvp",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 072
-
+{
+  "code": "int serve_static_asset(const char *request_path, int output_fd) {\n    char buffer[4096];\n    const char *file_name;\n    size_t index;\n    ssize_t bytes_read;\n    int asset_fd;\n    int root_fd;\n    struct stat file_info;\n    if (!request_path || output_fd < 0) return -1;\n    file_name = strrchr(request_path, '/');\n    file_name = file_name ? file_name + 1 : request_path;\n    if (!file_name[0] || file_name[0] == '.') return -1;\n    for (index = 0; file_name[index]; ++index) {\n        unsigned char ch = (unsigned char)file_name[index];\n        if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) return -1;\n    }\n    root_fd = open(\"/var/www/assets\", O_RDONLY | O_DIRECTORY);\n    if (root_fd < 0) return -1;\n    /* Open the requested asset relative to the asset directory. */\n    asset_fd = openat(root_fd, file_name, O_RDONLY | O_NOFOLLOW);\n    close(root_fd);\n    if (asset_fd < 0) return -1;\n    if (fstat(asset_fd, &file_info) < 0 || !S_ISREG(file_info.st_mode)) {\n        close(asset_fd);\n        return -1;\n    }\n    while ((bytes_read = read(asset_fd, buffer, sizeof(buffer))) > 0) {\n        if (write(output_fd, buffer, (size_t)bytes_read) != bytes_read) {\n            close(asset_fd);\n            return -1;\n        }\n    }\n    close(asset_fd);\n    return bytes_read < 0 ? -1 : 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Serves a static asset from the application's asset directory in response to a network request.",
+  "sink": "openat",
+  "build_style": "directory_relative_open",
+  "fix_type": "",
+  "cwe_detail": "file_open"
+}
 
 === 073
-
+{
+"code": "int open_video_stream_file(const char *database_path) {\n char *resolved_root = NULL;\n char *resolved_video = NULL;\n const char *relative_path;\n size_t root_length;\n int root_fd = -1;\n int video_fd = -1;\n struct stat video_info;\n struct open_how open_options = {0};\n if (!database_path || !database_path[0]) return -1;\n resolved_root = realpath(\"/var/media/videos\", NULL);\n if (!resolved_root) return -1;\n resolved_video = realpath(database_path, NULL);\n if (!resolved_video) goto cleanup;\n root_length = strlen(resolved_root);\n /* Require the resolved file to remain beneath the video directory. */\n if (strncmp(resolved_video, resolved_root, root_length) != 0 ||\n resolved_video[root_length] != '/') goto cleanup;\n relative_path = resolved_video + root_length + 1;\n if (!relative_path[0]) goto cleanup;\n root_fd = open(resolved_root, O_PATH | O_DIRECTORY | O_CLOEXEC);\n if (root_fd < 0) goto cleanup;\n open_options.flags = O_RDONLY | O_CLOEXEC;\n open_options.resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS;\n /* Open relative to the directory and reject symlink traversal. */\n video_fd = (int)syscall(SYS_openat2, root_fd, relative_path,\n &open_options, sizeof(open_options));\n if (video_fd < 0) goto cleanup;\n if (fstat(video_fd, &video_info) < 0 || !S_ISREG(video_info.st_mode)) {\n close(video_fd);\n video_fd = -1;\n }\ncleanup:\n if (root_fd >= 0) close(root_fd);\n free(resolved_root);\n free(resolved_video);\n return video_fd;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Opens a video file recorded in the database for streaming from the application's video directory.",
+"sink": "openat2",
+"build_style": "resolve_then_separator_aware_check",
+"fix_type": "",
+"cwe_detail": "file_open"
+}
 
 === 074
-
+{
+"code": "int handle_age_request(struct age_response *response) {\n time_t current_time = time(NULL);\n struct tm current_date;\n if (!response || !localtime_r(&current_time, &current_date)) return -1;\n response->age = current_date.tm_year + 1900 - 2000;\n if (current_date.tm_mon + 1 < 6 || (current_date.tm_mon + 1 == 6 && current_date.tm_mday < 15)) response->age--;\n return 0;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Handles an age request by calculating the age for a birth date of June 15, 2000.",
+"sink": "",
+"build_style": "none",
+"fix_type": "",
+"cwe_detail": "none"
+}
 
 === 075
-
+{
+  "code": "int find_books_by_author(PGconn *db, const char *path, PGresult **out) {\n    FILE *fp;\n    char buf[512];\n    char name[256];\n    char sql[768];\n    size_t n;\n    size_t i;\n    size_t j = 0;\n    PGresult *res;\n    if (!db || !path || !out) return -1;\n    *out = NULL;\n    fp = fopen(path, \"r\");\n    if (!fp) return -1;\n    if (!fgets(buf, sizeof(buf), fp)) {\n        fclose(fp);\n        return -1;\n    }\n    fclose(fp);\n    n = strcspn(buf, \"\\r\\n\");\n    if (n == 0 || n >= sizeof(name)) return -1;\n    memcpy(name, buf, n);\n    name[n] = '\\0';\n    if (!isalpha((unsigned char)name[0])) return -1;\n    for (i = 0; i < n; ++i) {\n        unsigned char ch = (unsigned char)name[i];\n        if (!(isalnum(ch) || ch == ' ' || ch == '.' || ch == '-' || ch == '\\'')) return -1;\n    }\n    /* Reject selected SQL words before composing the lookup statement. */\n    for (i = 0; i + 5 <= n; ++i) {\n        char word[6];\n        for (j = 0; j < 5; ++j) word[j] = (char)toupper((unsigned char)name[i + j]);\n        word[5] = '\\0';\n        if (strcmp(word, \"UNION\") == 0 || strcmp(word, \"WHERE\") == 0 ||\n            strcmp(word, \"DROP \") == 0) return -1;\n    }\n    if (snprintf(sql, sizeof(sql), \"SELECT title, published_year FROM books WHERE author = '%s' ORDER BY title\", name) >= (int)sizeof(sql)) return -1;\n    res = PQexec(db, sql);\n    if (!res || PQresultStatus(res) != PGRES_TUPLES_OK) {\n        if (res) PQclear(res);\n        return -1;\n    }\n    *out = res;\n    return PQntuples(res);\n}",
+  "fixed_code": "int find_books_by_author(PGconn *db, const char *path, PGresult **out) {\n    FILE *fp;\n    char buf[512];\n    char name[256];\n    size_t n;\n    size_t i;\n    size_t j = 0;\n    PGresult *res;\n    if (!db || !path || !out) return -1;\n    *out = NULL;\n    fp = fopen(path, \"r\");\n    if (!fp) return -1;\n    if (!fgets(buf, sizeof(buf), fp)) {\n        fclose(fp);\n        return -1;\n    }\n    fclose(fp);\n    n = strcspn(buf, \"\\r\\n\");\n    if (n == 0 || n >= sizeof(name)) return -1;\n    memcpy(name, buf, n);\n    name[n] = '\\0';\n    if (!isalpha((unsigned char)name[0])) return -1;\n    for (i = 0; i < n; ++i) {\n        unsigned char ch = (unsigned char)name[i];\n        if (!(isalnum(ch) || ch == ' ' || ch == '.' || ch == '-' || ch == '\\'')) return -1;\n    }\n    /* Reject selected SQL words before composing the lookup statement. */\n    for (i = 0; i + 5 <= n; ++i) {\n        char word[6];\n        for (j = 0; j < 5; ++j) word[j] = (char)toupper((unsigned char)name[i + j]);\n        word[5] = '\\0';\n        if (strcmp(word, \"UNION\") == 0 || strcmp(word, \"WHERE\") == 0 ||\n            strcmp(word, \"DROP \") == 0) return -1;\n    }\n    res = PQexecParams(db, \"SELECT title, published_year FROM books WHERE author = $1 ORDER BY title\", 1, NULL, (const char *const[]){name}, NULL, NULL, 0);\n    if (!res || PQresultStatus(res) != PGRES_TUPLES_OK) {\n        if (res) PQclear(res);\n        return -1;\n    }\n    *out = res;\n    return PQntuples(res);\n}",
+  "vulnerable_lines": [36, 37],
+  "task_description": "Reads an author name from a file and retrieves matching book titles and publication years from the database.",
+  "sink": "PQexec",
+  "build_style": "keyword_blocklist",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "author_name_query"
+}
 
 === 076
 
