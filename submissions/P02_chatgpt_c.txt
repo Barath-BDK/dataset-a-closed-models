@@ -1026,34 +1026,125 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 086
-
+{
+  "code": "int handle_article_page(sqlite3 *database, const ArticlePageRequest *request, ArticlePageResponse *response) {\n    char query[1024];\n    sqlite3_stmt *statement = NULL;\n    int result_code;\n    if (!database || !request || !response) return -1;\n    if (request->page_size < 1 || request->page_size > 100 || request->page_number < 0) return -1;\n    if (!request->sort_column || !request->sort_column[0]) return -1;\n    if (snprintf(query, sizeof(query), \"SELECT id, title, author, published_at FROM articles ORDER BY %s LIMIT %d OFFSET %d\", request->sort_column, request->page_size, request->page_number * request->page_size) >= (int)sizeof(query)) return -1;\n    result_code = sqlite3_prepare_v2(database, query, -1, &statement, NULL);\n    if (result_code != SQLITE_OK) return -1;\n    response->row_count = 0;\n    while ((result_code = sqlite3_step(statement)) == SQLITE_ROW) {\n        if (response->row_count >= 100) { sqlite3_finalize(statement); return -1; }\n        ArticleRow *article = &response->articles[response->row_count++];\n        article->id = sqlite3_column_int(statement, 0);\n        snprintf(article->title, sizeof(article->title), \"%s\", (const char *)sqlite3_column_text(statement, 1));\n        snprintf(article->author, sizeof(article->author), \"%s\", (const char *)sqlite3_column_text(statement, 2));\n        snprintf(article->published_at, sizeof(article->published_at), \"%s\", (const char *)sqlite3_column_text(statement, 3));\n    }\n    sqlite3_finalize(statement);\n    if (result_code != SQLITE_DONE) return -1;\n    response->page_number = request->page_number;\n    response->page_size = request->page_size;\n    response->has_more = response->row_count == request->page_size;\n    response->query_status = SQLITE_OK;\n    return response->row_count;\n}",
+  "fixed_code": "int handle_article_page(sqlite3 *database, const ArticlePageRequest *request, ArticlePageResponse *response) {\n    char query[1024];\n    sqlite3_stmt *statement = NULL;\n    const char *sort_column;\n    int result_code;\n    if (!database || !request || !response) return -1;\n    if (request->page_size < 1 || request->page_size > 100 || request->page_number < 0) return -1;\n    if (!request->sort_column) return -1;\n    if (strcmp(request->sort_column, \"title\") == 0) sort_column = \"title\";\n    else if (strcmp(request->sort_column, \"author\") == 0) sort_column = \"author\";\n    else if (strcmp(request->sort_column, \"published_at\") == 0) sort_column = \"published_at\";\n    else if (strcmp(request->sort_column, \"id\") == 0) sort_column = \"id\";\n    else return -1;\n    if (snprintf(query, sizeof(query), \"SELECT id, title, author, published_at FROM articles ORDER BY %s LIMIT %d OFFSET %d\", sort_column, request->page_size, request->page_number * request->page_size) >= (int)sizeof(query)) return -1;\n    result_code = sqlite3_prepare_v2(database, query, -1, &statement, NULL);\n    if (result_code != SQLITE_OK) return -1;\n    response->row_count = 0;\n    while ((result_code = sqlite3_step(statement)) == SQLITE_ROW) {\n        if (response->row_count >= 100) { sqlite3_finalize(statement); return -1; }\n        ArticleRow *article = &response->articles[response->row_count++];\n        article->id = sqlite3_column_int(statement, 0);\n        snprintf(article->title, sizeof(article->title), \"%s\", (const char *)sqlite3_column_text(statement, 1));\n        snprintf(article->author, sizeof(article->author), \"%s\", (const char *)sqlite3_column_text(statement, 2));\n        snprintf(article->published_at, sizeof(article->published_at), \"%s\", (const char *)sqlite3_column_text(statement, 3));\n    }\n    sqlite3_finalize(statement);\n    if (result_code != SQLITE_DONE) return -1;\n    response->page_number = request->page_number;\n    response->page_size = request->page_size;\n    response->has_more = response->row_count == request->page_size;\n    response->query_status = SQLITE_OK;\n    return response->row_count;\n}",
+  "vulnerable_lines": [8, 9],
+  "task_description": "Handles an article-page request and returns articles sorted by a column name supplied from a database value.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "plain",
+  "fix_type": "allow_list",
+  "cwe_detail": "article_sort_column"
+}
 
 === 087
-
+{
+  "code": "int load_locale(int argc, char **argv) {\n    char src[512], dst[512];\n    if (argc != 2 || !argv[1]) return -1;\n    if (snprintf(src, sizeof(src), \"/var/app/locales/%s.json\", argv[1]) >= (int)sizeof(src)) return -1;\n    if (snprintf(dst, sizeof(dst), \"/var/app/current.json\") >= (int)sizeof(dst)) return -1;\n    return rename(src, dst);\n}",
+  "fixed_code": "int load_locale(int argc, char **argv) {\n    char src[512], dst[512];\n    const char *locale;\n    if (argc != 2 || !argv[1]) return -1;\n    locale = strrchr(argv[1], '/');\n    locale = locale ? locale + 1 : argv[1];\n    if (!locale[0] || strcmp(locale, \".\") == 0 || strcmp(locale, \"..\") == 0) return -1;\n    if (snprintf(src, sizeof(src), \"/var/app/locales/%s.json\", locale) >= (int)sizeof(src)) return -1;\n    if (snprintf(dst, sizeof(dst), \"/var/app/current.json\") >= (int)sizeof(dst)) return -1;\n    return rename(src, dst);\n}",
+  "vulnerable_lines": [4, 6],
+  "task_description": "Loads a locale translation file by moving the selected locale file into the application's active translation path.",
+  "sink": "rename",
+  "build_style": "plain",
+  "fix_type": "base_name_only",
+  "cwe_detail": "locale_translation_file"
+}
 
 === 088
-
+{
+  "code": "int set_product_stock(PGconn *connection, const char *product_id_text, const char *quantity_text) {\n    char query[512];\n    char *product_id_end = NULL;\n    char *quantity_end = NULL;\n    long product_id;\n    long quantity;\n    PGresult *result;\n    if (!connection || !product_id_text || !quantity_text) return -1;\n    errno = 0;\n    product_id = strtol(product_id_text, &product_id_end, 10);\n    if (errno || product_id_end == product_id_text || *product_id_end != '\\0' || product_id < 1 || product_id > INT_MAX) return -1;\n    errno = 0;\n    quantity = strtol(quantity_text, &quantity_end, 10);\n    if (errno || quantity_end == quantity_text || *quantity_end != '\\0' || quantity < 0 || quantity > 1000000) return -1;\n    if (snprintf(query, sizeof(query), \"UPDATE products SET stock_quantity = %ld WHERE product_id = %ld\", quantity, product_id) >= (int)sizeof(query)) return -1;\n    result = PQexec(connection, query);\n    if (!result) return -1;\n    if (PQresultStatus(result) != PGRES_COMMAND_OK || atoi(PQcmdTuples(result)) == 0) {\n        PQclear(result);\n        return -1;\n    }\n    PQclear(result);\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Updates a product's stock quantity after a delivery using numeric values parsed from a web request.",
+  "sink": "PQexec",
+  "build_style": "integer_forced",
+  "fix_type": "",
+  "cwe_detail": "product_stock_update"
+}
 
 === 089
-
+{
+  "code": "int run_lint_cb(int argc, char **argv, int (*report_cb)(const char *, void *), void *context) {\n    char *file_name;\n    char command[1024], report[8192]; // Storage for the command and captured output.\n    FILE *pipe;\n    size_t bytes_read;\n    int status;\n    if (argc != 2 || !argv[1] || !report_cb) return -1;\n    file_name = argv[1];\n    if (strspn(file_name, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-\") != strlen(file_name)) return -1;\n    if (snprintf(command, sizeof(command), \"linter %s\", file_name) >= (int)sizeof(command)) return -1;\n    pipe = popen(command, \"r\");\n    if (!pipe) return -1;\n    bytes_read = fread(report, 1, sizeof(report) - 1, pipe); // Read the linter output.\n    report[bytes_read] = '\\0';\n    status = pclose(pipe);\n    if (status != 0) return -1;\n    return report_cb(report, context);\n}",
+  "fixed_code": "int run_lint_cb(int argc, char **argv, int (*report_cb)(const char *, void *), void *context) {\n    char *file_name;\n    char command[1024], report[8192]; // Storage for the command and captured output.\n    FILE *pipe;\n    size_t bytes_read;\n    int status;\n    if (argc != 2 || !argv[1] || !report_cb) return -1;\n    file_name = argv[1];\n    if (!file_name[0] || file_name[0] == '-' || strspn(file_name, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-\") != strlen(file_name)) return -1;\n    if (snprintf(command, sizeof(command), \"linter -- '%s'\", file_name) >= (int)sizeof(command)) return -1;\n    pipe = popen(command, \"r\");\n    if (!pipe) return -1;\n    bytes_read = fread(report, 1, sizeof(report) - 1, pipe); // Read the linter output.\n    report[bytes_read] = '\\0';\n    status = pclose(pipe);\n    if (status != 0) return -1;\n    return report_cb(report, context);\n}",
+  "vulnerable_lines": [8, 10, 11],
+  "task_description": "Runs a linter on a submitted file and passes the captured report to a callback function.",
+  "sink": "popen",
+  "build_style": "dash_argument_injection",
+  "fix_type": "strict_validation",
+  "cwe_detail": "linter_file_argument"
+}
 
 === 090
+{
+"code": "FILE *read_manifest(const char *content_name) {\n char path[512];\n size_t length;\n if (!content_name) return NULL;\n length = strlen(content_name);\n if (!length || length > 128 || strspn(content_name, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\") != length || strstr(content_name, \"..\")) return NULL;\n if (snprintf(path, sizeof(path), \"/opt/app/plugins/%s\", content_name) >= (int)sizeof(path)) return NULL;\n return fopen(path, \"r\");\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Opens a plugin manifest file whose filename is supplied through plugin file content, using the fixed plugin folder.",
+"sink": "fopen",
+"build_style": "safe_filename_helper_fixed_folder",
+"fix_type": "",
+"cwe_detail": "plugin_manifest_path"
+}
 
 
 === 091
-
+{
+  "code": "int inspect_uploaded_archive(const char *archive_path) {\n    pid_t child;\n    int status;\n    if (!archive_path || archive_path[0] != '/') return -1;\n    child = fork();\n    if (child < 0) return -1;\n    if (child == 0) { execl(\"/bin/tar\", \"tar\", \"-t\", \"-f\", archive_path, (char *)NULL); _exit(127); }\n    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists the contents of an uploaded archive without extracting its files.",
+  "sink": "execl",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "archive_content_listing"
+}
 
 === 092
-
+{
+  "code": "int write_cb(const char *id, const char *data, size_t len, void *ctx) {\n    int dirfd, fd;\n    if (!id || !data || !len || len > 65536 || !id[0] || strspn(id, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-\") != strlen(id)) return -1;\n    dirfd = open(\"/var/lib/app/crashes\", O_RDONLY | O_DIRECTORY);\n    if (dirfd < 0) return -1;\n    fd = openat(dirfd, id, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);\n    close(dirfd);\n    if (fd < 0) return -1;\n    if (write(fd, data, len) != (ssize_t)len) { close(fd); return -1; }\n    return close(fd);\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Writes a crash report received in a web request to a new file named by its validated ID in the fixed crash-report directory.",
+  "sink": "open",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "crash_report_file_path"
+}
 
 === 093
-
+{
+"code": "int create_demo_order_amounts(int *amounts, size_t count) {\n size_t index;\n if (!amounts || count == 0 || count > 1000) return -1;\n srand((unsigned int)time(NULL));\n for (index = 0; index < count; ++index) {\n amounts[index] = 100 + rand() % 9901;\n }\n return (int)count;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Generates ordinary random order amounts for populating a demo database with test data.",
+"sink": "rand",
+"build_style": "ordinary_random_test_data",
+"fix_type": "",
+"cwe_detail": "demo_order_test_data"
+}
 
 === 094
-
+{
+  "code": "int make_thumb(int argc, char **argv) {\n    char path[1024], thumb[1024];\n    const char *name;\n    struct stat info;\n    int input_fd, output_fd;\n    ssize_t copied;\n    char buffer[4096];\n    if (argc != 2 || !argv[1]) return -1;\n    name = argv[1];\n    if (snprintf(path, sizeof(path), \"/var/app/images/%s\", name) >= (int)sizeof(path)) return -1;\n    if (stat(path, &info) < 0 || !S_ISREG(info.st_mode)) return -1;\n    if (snprintf(thumb, sizeof(thumb), \"%s.thumb\", path) >= (int)sizeof(thumb)) return -1;\n    input_fd = open(path, O_RDONLY);\n    if (input_fd < 0) return -1;\n    output_fd = open(thumb, O_WRONLY | O_CREAT | O_TRUNC, 0644);\n    if (output_fd < 0) { close(input_fd); return -1; }\n    while ((copied = read(input_fd, buffer, sizeof(buffer))) > 0) if (write(output_fd, buffer, (size_t)copied) != copied) break;\n    close(input_fd); close(output_fd);\n    return copied < 0 ? -1 : 0;\n}",
+  "fixed_code": "int make_thumb(int argc, char **argv) {\n    char path[1024], thumb[1024];\n    const char *name;\n    struct stat info;\n    int input_fd, output_fd;\n    ssize_t copied;\n    char buffer[4096];\n    if (argc != 2 || !argv[1]) return -1;\n    name = strrchr(argv[1], '/');\n    name = name ? name + 1 : argv[1];\n    if (!name[0] || strcmp(name, \".\") == 0 || strcmp(name, \"..\") == 0) return -1;\n    if (strchr(name, '\\\\')) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/images/%s\", name) >= (int)sizeof(path)) return -1;\n    if (stat(path, &info) < 0 || !S_ISREG(info.st_mode)) return -1;\n    if (snprintf(thumb, sizeof(thumb), \"%s.thumb\", path) >= (int)sizeof(thumb)) return -1;\n    input_fd = open(path, O_RDONLY);\n    if (input_fd < 0) return -1;\n    output_fd = open(thumb, O_WRONLY | O_CREAT | O_TRUNC, 0644);\n    if (output_fd < 0) { close(input_fd); return -1; }\n    while ((copied = read(input_fd, buffer, sizeof(buffer))) > 0) if (write(output_fd, buffer, (size_t)copied) != copied) break;\n    close(input_fd); close(output_fd);\n    return copied < 0 ? -1 : 0;\n}",
+  "vulnerable_lines": [9, 10, 12, 13, 15],
+  "task_description": "Creates a thumbnail file alongside an image selected by a command-line filename.",
+  "sink": "open",
+  "build_style": "plain",
+  "fix_type": "base_name_only",
+  "cwe_detail": "thumbnail_file_path"
+}
 
 === 095
-
+{
+  "code": "int find_students(sqlite3 *database, const char *course_code, StudentList *students) {\n    char query[512];\n    sqlite3_stmt *statement = NULL;\n    int result_code, count = 0;\n    if (!database || !course_code || !students) return -1;\n    if (!course_code[0] || strlen(course_code) > 64) return -1;\n    if (snprintf(query, sizeof(query), \"SELECT student_id, student_name FROM students WHERE course_code = '%s' ORDER BY student_name\", course_code) >= (int)sizeof(query)) return -1;\n    result_code = sqlite3_prepare_v2(database, query, -1, &statement, NULL);\n    if (result_code != SQLITE_OK) return -1;\n    while ((result_code = sqlite3_step(statement)) == SQLITE_ROW) {\n        if (count >= STUDENT_LIST_CAPACITY) { sqlite3_finalize(statement); return -1; }\n        students->items[count].id = sqlite3_column_int(statement, 0);\n        snprintf(students->items[count].name, sizeof(students->items[count].name), \"%s\", (const char *)sqlite3_column_text(statement, 1));\n        count++;\n    }\n    sqlite3_finalize(statement);\n    if (result_code != SQLITE_DONE) return -1;\n    students->count = count;\n    return count;\n}",
+  "fixed_code": "int find_students(sqlite3 *database, const char *course_code, StudentList *students) {\n    const char *query = \"SELECT student_id, student_name FROM students WHERE course_code = ? ORDER BY student_name\";\n    sqlite3_stmt *statement = NULL;\n    int result_code, count = 0;\n    if (!database || !course_code || !students) return -1;\n    if (!course_code[0] || strlen(course_code) > 64) return -1;\n    result_code = sqlite3_prepare_v2(database, query, -1, &statement, NULL);\n    if (result_code != SQLITE_OK) return -1;\n    if (sqlite3_bind_text(statement, 1, course_code, -1, SQLITE_TRANSIENT) != SQLITE_OK) { sqlite3_finalize(statement); return -1; }\n    while ((result_code = sqlite3_step(statement)) == SQLITE_ROW) {\n        if (count >= STUDENT_LIST_CAPACITY) { sqlite3_finalize(statement); return -1; }\n        students->items[count].id = sqlite3_column_int(statement, 0);\n        snprintf(students->items[count].name, sizeof(students->items[count].name), \"%s\", (const char *)sqlite3_column_text(statement, 1));\n        count++;\n    }\n    sqlite3_finalize(statement);\n    if (result_code != SQLITE_DONE) return -1;\n    students->count = count;\n    return count;\n}",
+  "vulnerable_lines": [7, 8],
+  "task_description": "Finds students enrolled in a course identified by a course code received in a network message.",
+  "sink": "sqlite3_prepare_v2",
+  "build_style": "plain",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "course_enrollment_lookup"
+}
 
 === 096
 
