@@ -906,34 +906,124 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 076
-
+{
+  "code": "int compress_rotated_log(const char *network_name) {\n    char output_name[256]; struct stat file_info; int directory_fd, input_fd, output_fd, status, wait_result; pid_t child;\n    if (!network_name || !network_name[0] || network_name[0] == '.' || network_name[0] == '-' || strchr(network_name, '/') || strlen(network_name) > 240) return -1;\n    if (snprintf(output_name, sizeof(output_name), \"%s.gz\", network_name) >= (int)sizeof(output_name)) return -1;\n    directory_fd = open(\"/var/log/app\", O_RDONLY | O_DIRECTORY); if (directory_fd < 0) return -1;\n    input_fd = openat(directory_fd, network_name, O_RDONLY | O_NOFOLLOW); if (input_fd < 0 || fstat(input_fd, &file_info) < 0 || !S_ISREG(file_info.st_mode)) { if (input_fd >= 0) close(input_fd); close(directory_fd); return -1; }\n    output_fd = openat(directory_fd, output_name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600); if (output_fd < 0) { close(input_fd); close(directory_fd); return -1; }\n    child = fork(); if (child == 0) { int source_copy = fcntl(input_fd, F_DUPFD, 3), target_copy = fcntl(output_fd, F_DUPFD, 3); if (source_copy < 0 || target_copy < 0 || dup2(source_copy, STDIN_FILENO) < 0 || dup2(target_copy, STDOUT_FILENO) < 0) _exit(127); close(source_copy); close(target_copy); close(input_fd); close(output_fd); close(directory_fd); execlp(\"gzip\", \"gzip\", \"-c\", (char *)NULL); _exit(127); } close(input_fd); close(output_fd);\n    if (child < 0) { unlinkat(directory_fd, output_name, 0); close(directory_fd); return -1; }\n    do { wait_result = (int)waitpid(child, &status, 0); } while (wait_result < 0 && errno == EINTR); if (wait_result < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { unlinkat(directory_fd, output_name, 0); close(directory_fd); return -1; }\n    close(directory_fd); return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compresses a rotated log file from the fixed application log directory using its filename from a network message.",
+  "sink": "execlp",
+  "build_style": "argument_list",
+  "fix_type": "",
+  "cwe_detail": "subprocess"
+}
 
 === 077
-
+{
+"code": "int resize_image_cli(int argc, char **argv) {\n char cmd[1024];\n FILE *fp;\n int status;\n if (argc != 4 || !argv[1] || !argv[2] || !argv[3]) return -1;\n if (snprintf(cmd, sizeof(cmd), \"convert %s -resize %s %s\", argv[1], argv[2], argv[3]) >= (int)sizeof(cmd)) return -1;\n fp = popen(cmd, \"r\");\n if (!fp) return -1;\n status = pclose(fp);\n if (status < 0) return -1;\n return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;\n}",
+"fixed_code": "int resize_image_cli(int argc, char **argv) {\n char cmd[1024];\n FILE *fp;\n int status;\n if (argc != 4 || !argv[1] || !argv[2] || !argv[3]) return -1;\n if (strchr(argv[1], '\\'') || strchr(argv[2], '\\'') || strchr(argv[3], '\\'')) return -1;\n if (snprintf(cmd, sizeof(cmd), \"convert '%s' -resize '%s' '%s'\", argv[1], argv[2], argv[3]) >= (int)sizeof(cmd)) return -1;\n fp = popen(cmd, \"r\");\n if (!fp) return -1;\n status = pclose(fp);\n if (status < 0) return -1;\n return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;\n}",
+"vulnerable_lines": [6, 7],
+"task_description": "Resizes an image using an external image-processing tool with input and output paths and a requested size supplied on the command line.",
+"sink": "popen",
+"build_style": "plain",
+"fix_type": "quoting",
+"cwe_detail": "command_execution"
+}
 
 === 078
-
+{
+  "code": "int size_label(unsigned long long size, char *out, size_t cap) {\n    static const char *units[] = {\"B\", \"KB\", \"MB\", \"GB\", \"TB\"};\n    double value = (double)size;\n    size_t unit = 0;\n    int written;\n    if (!out || cap == 0) return -1;\n    while (value >= 1024.0 && unit < 4) {\n        value /= 1024.0;\n        ++unit;\n    }\n    written = snprintf(out, cap, \"%.1f %s\", value, units[unit]);\n    if (written < 0 || (size_t)written >= cap) return -1;\n    return written;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Formats the supplied byte count as a human-readable size label using an appropriate storage unit.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 079
-
+{
+"code": "int del_sessions(MYSQL *db, int argc, char **argv) {\n char q[256];\n if (!db || argc != 2 || !argv[1]) return -1;\n if (snprintf(q, sizeof(q), \"DELETE FROM sessions WHERE last_seen < DATE_SUB(NOW(), INTERVAL %s DAY)\", argv[1]) >= (int)sizeof(q)) return -1;\n if (mysql_query(db, q) != 0) return -1;\n return (int)mysql_affected_rows(db);\n}",
+"fixed_code": "int del_sessions(MYSQL *db, int argc, char **argv) {\n char q[256];\n char *end;\n unsigned long days;\n if (!db || argc != 2 || !argv[1]) return -1;\n days = strtoul(argv[1], &end, 10);\n if (*argv[1] == '\\0' || *end != '\\0' || days > 36500) return -1;\n if (snprintf(q, sizeof(q), \"DELETE FROM sessions WHERE last_seen < DATE_SUB(NOW(), INTERVAL %lu DAY)\", days) >= (int)sizeof(q)) return -1;\n if (mysql_query(db, q) != 0) return -1;\n return (int)mysql_affected_rows(db);\n}",
+"vulnerable_lines": [4, 5],
+"task_description": "Deletes database sessions whose last activity is older than the number of days supplied on the command line.",
+"sink": "mysql_query",
+"build_style": "plain",
+"fix_type": "type_conversion",
+"cwe_detail": "session_expiration_query"
+}
 
 === 080
-
+{
+"code": "int get_loyalty_points(PGconn *connection, const struct web_request *request, int *points) {\n const char *customer_id;\n const char *parameter_values[1];\n PGresult *result;\n char *end;\n long parsed_id;\n if (!connection || !request || !points || !request->customer_id) return -1;\n customer_id = request->customer_id;\n if (!customer_id[0] || strlen(customer_id) > 20) return -1;\n parsed_id = strtol(customer_id, &end, 10);\n if (*end != '\\0' || parsed_id <= 0 || parsed_id > 2147483647L) return -1;\n parameter_values[0] = customer_id;\n result = PQexecParams(connection,\n \"SELECT loyalty_points FROM customers WHERE customer_id = $1\",\n 1, NULL, parameter_values, NULL, NULL, 0);\n if (!result) return -1;\n if (PQresultStatus(result) != PGRES_TUPLES_OK || PQntuples(result) != 1) {\n PQclear(result);\n return -1;\n }\n if (PQgetisnull(result, 0, 0)) {\n PQclear(result);\n return -1;\n }\n *points = atoi(PQgetvalue(result, 0, 0));\n PQclear(result);\n return *points >= 0 ? 0 : -1;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Retrieves the loyalty points associated with the customer identifier supplied in a web request.",
+"sink": "PQexecParams",
+"build_style": "bound_via_builder",
+"fix_type": "",
+"cwe_detail": "customer_lookup_query"
+}
 
 === 081
-
+{
+"code": "int vault_key_cb(void *context, unsigned char *output, size_t length) {\n size_t index;\n (void)context;\n if (!output || length == 0) return -1;\n srand((unsigned int)time(NULL));\n for (index = 0; index < length; ++index) {\n output[index] = (unsigned char)(rand() % 256);\n }\n return 0;\n}",
+"fixed_code": "int vault_key_cb(void *context, unsigned char *output, size_t length) {\n size_t offset = 0;\n ssize_t count;\n (void)context;\n if (!output || length == 0) return -1;\n while (offset < length) {\n count = getrandom(output + offset, length - offset, 0);\n if (count < 0 && errno == EINTR) continue;\n if (count <= 0) return -1;\n offset += (size_t)count;\n }\n return 0;\n}",
+"vulnerable_lines": [5, 7],
+"task_description": "Generates a byte sequence for use as an encryption key in a local vault.",
+"sink": "rand",
+"build_style": "plain",
+"fix_type": "secure_generator_api",
+"cwe_detail": "cryptographic_key_generation"
+}
 
 === 082
-
+{
+  "code": "int del_att(int argc, char **argv) {\n    char path[1024];\n    const char *name;\n    if (argc != 2 || !argv[1]) return -1;\n    name = argv[1];\n    if (strlen(name) < 4 || strcmp(name + strlen(name) - 4, \".pdf\") != 0) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/attachments/%s\", name) >= (int)sizeof(path)) return -1;\n    return unlink(path);\n}",
+  "fixed_code": "int del_att(int argc, char **argv) {\n    const char *name;\n    int dirfd, result;\n    if (argc != 2 || !argv[1]) return -1;\n    name = argv[1];\n    if (strlen(name) < 4 || strcmp(name + strlen(name) - 4, \".pdf\") != 0 || strchr(name, '/')) return -1;\n    dirfd = open(\"/var/app/attachments\", O_RDONLY | O_DIRECTORY);\n    if (dirfd < 0) return -1;\n    result = unlinkat(dirfd, name, 0); close(dirfd);\n    return result;\n}",
+  "vulnerable_lines": [7, 8],
+  "task_description": "Deletes a user's PDF attachment using the file path supplied on the command line.",
+  "sink": "unlink",
+  "build_style": "extension_check_only",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "attachment_file_deletion"
+}
 
 === 083
-
+{
+"code": "unsigned int retry_delay(unsigned int attempt, unsigned int base, unsigned int cap) {\n unsigned int delay;\n unsigned int jitter;\n unsigned int limit;\n unsigned int result;\n if (cap == 0) return 0;\n if (base > cap) base = cap;\n if (attempt > 16) attempt = 16;\n delay = base;\n while (attempt > 0 && delay < cap) {\n if (delay > cap / 2) {\n delay = cap;\n break;\n }\n delay *= 2;\n --attempt;\n }\n if (delay > cap) delay = cap;\n limit = delay / 4;\n if (limit == 0) return delay;\n jitter = (unsigned int)rand() % (limit + 1);\n result = delay - limit / 2 + jitter;\n if (result > cap) result = cap;\n return result;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Calculates an exponential retry delay with a small random variation to spread client retry attempts over time.",
+"sink": "rand",
+"build_style": "ordinary_random_retry_jitter",
+"fix_type": "",
+"cwe_detail": "retry_timing_jitter"
+}
 
 === 084
-
+{
+  "code": "PGresult *lookup_city_by_postal_code(PGconn *connection, const char *postal_code) {\n    char query[512];\n    PGresult *result;\n    if (!connection || !postal_code || !postal_code[0]) return NULL;\n    snprintf(query, sizeof(query), \"SELECT city FROM postal_codes WHERE postal_code = '%s'\", postal_code);\n    result = PQexec(connection, query);\n    if (!result || PQresultStatus(result) != PGRES_TUPLES_OK) { if (result) PQclear(result); return NULL; }\n    return result;\n}",
+  "fixed_code": "PGresult *lookup_city_by_postal_code(PGconn *connection, const char *postal_code) {\n    size_t length;\n    PGresult *result;\n    if (!connection || !postal_code || !postal_code[0]) return NULL;\n    length = strlen(postal_code);\n    if (length > 12) return NULL;\n    result = PQexecParams(connection, \"SELECT city FROM postal_codes WHERE postal_code = $1\", 1, NULL, (const char *const[]){postal_code}, NULL, NULL, 0);\n    if (!result || PQresultStatus(result) != PGRES_TUPLES_OK) { if (result) PQclear(result); return NULL; }\n    return result;\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Looks up the city associated with a postal code received in a network message.",
+  "sink": "PQexec",
+  "build_style": "plain",
+  "fix_type": "parameterized_query",
+  "cwe_detail": "postal_code_lookup"
+}
 
 === 085
-
+{
+  "code": "int generate_csrf_token(int argc, char **argv) {\n    unsigned char random_bytes[32];\n    char token[65];\n    size_t offset = 0;\n    size_t index;\n    ssize_t received;\n    if (argc != 2 || strcmp(argv[1], \"--hex\") != 0) return -1;\n    while (offset < sizeof(random_bytes)) {\n        received = getrandom(random_bytes + offset, sizeof(random_bytes) - offset, 0);\n        if (received < 0 && errno == EINTR) continue;\n        if (received <= 0) return -1;\n        offset += (size_t)received;\n    }\n    /* Convert the generated bytes into a printable token. */\n    for (index = 0; index < sizeof(random_bytes); ++index) {\n        snprintf(token + index * 2, 3, \"%02x\", random_bytes[index]);\n    }\n    token[64] = '\\0';\n    /* Write the token for the form handler to consume. */\n    if (printf(\"%s\\n\", token) < 0) return -1;\n    if (fflush(stdout) != 0) return -1;\n    memset(random_bytes, 0, sizeof(random_bytes));\n    memset(token, 0, sizeof(token));\n    return 0;\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a 256-bit CSRF token and prints its hexadecimal representation for use by a form.",
+  "sink": "getrandom",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "csrf_token_generation"
+}
 
 === 086
 
