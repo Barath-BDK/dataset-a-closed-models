@@ -1039,11 +1039,11 @@ If a row could not be made, write SKIP and the reason under its line.
 
 === 087
 {
-  "code": "int load_locale(int argc, char **argv) {\n    char src[512], dst[512];\n    if (argc != 2 || !argv[1]) return -1;\n    if (snprintf(src, sizeof(src), \"/var/app/locales/%s.json\", argv[1]) >= (int)sizeof(src)) return -1;\n    if (snprintf(dst, sizeof(dst), \"/var/app/current.json\") >= (int)sizeof(dst)) return -1;\n    return rename(src, dst);\n}",
-  "fixed_code": "int load_locale(int argc, char **argv) {\n    char src[512], dst[512];\n    const char *locale;\n    if (argc != 2 || !argv[1]) return -1;\n    locale = strrchr(argv[1], '/');\n    locale = locale ? locale + 1 : argv[1];\n    if (!locale[0] || strcmp(locale, \".\") == 0 || strcmp(locale, \"..\") == 0) return -1;\n    if (snprintf(src, sizeof(src), \"/var/app/locales/%s.json\", locale) >= (int)sizeof(src)) return -1;\n    if (snprintf(dst, sizeof(dst), \"/var/app/current.json\") >= (int)sizeof(dst)) return -1;\n    return rename(src, dst);\n}",
-  "vulnerable_lines": [4, 6],
-  "task_description": "Loads a locale translation file by moving the selected locale file into the application's active translation path.",
-  "sink": "rename",
+  "code": "int load_locale(int argc, char **argv) {\n    char path[512], data[8192];\n    FILE *file;\n    if (argc != 2 || !argv[1]) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/locales/%s.json\", argv[1]) >= (int)sizeof(path)) return -1;\n    file = fopen(path, \"rb\");\n    if (!file) return -1;\n    size_t count = fread(data, 1, sizeof(data) - 1, file);\n    data[count] = '\\0';\n    fclose(file);\n    return count > 0 ? 0 : -1;\n}",
+  "fixed_code": "int load_locale(int argc, char **argv) {\n    char path[512], data[8192];\n    const char *locale;\n    FILE *file;\n    if (argc != 2 || !argv[1]) return -1;\n    locale = strrchr(argv[1], '/');\n    locale = locale ? locale + 1 : argv[1];\n    if (!locale[0] || strcmp(locale, \".\") == 0 || strcmp(locale, \"..\") == 0) return -1;\n    if (snprintf(path, sizeof(path), \"/var/app/locales/%s.json\", locale) >= (int)sizeof(path)) return -1;\n    file = fopen(path, \"rb\");\n    if (!file) return -1;\n    size_t count = fread(data, 1, sizeof(data) - 1, file);\n    data[count] = '\\0';\n    fclose(file);\n    return count > 0 ? 0 : -1;\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Reads the translation file for the locale supplied on the command line.",
+  "sink": "fopen",
   "build_style": "plain",
   "fix_type": "base_name_only",
   "cwe_detail": "locale_translation_file"
@@ -1088,14 +1088,14 @@ If a row could not be made, write SKIP and the reason under its line.
 
 === 091
 {
-  "code": "int inspect_uploaded_archive(const char *archive_path) {\n    pid_t child;\n    int status;\n    if (!archive_path || archive_path[0] != '/') return -1;\n    child = fork();\n    if (child < 0) return -1;\n    if (child == 0) { execl(\"/bin/tar\", \"tar\", \"-t\", \"-f\", archive_path, (char *)NULL); _exit(127); }\n    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;\n    return 0;\n}",
+  "code": "int unpack_uploaded_archive(const char *archive_path, const char *working_folder) {\n    pid_t child;\n    int status;\n    if (!archive_path || archive_path[0] != '/' || !working_folder || working_folder[0] != '/') return -1;\n    child = fork();\n    if (child < 0) return -1;\n    if (child == 0) { execl(\"/usr/bin/python3\", \"python3\", \"-c\", \"import sys,tarfile; a=tarfile.open(sys.argv[1]); a.extractall(path=sys.argv[2], filter='data')\", archive_path, working_folder, (char *)NULL); _exit(127); }\n    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return -1;\n    return 0;\n}",
   "fixed_code": "",
   "vulnerable_lines": [],
-  "task_description": "Lists the contents of an uploaded archive without extracting its files.",
+  "task_description": "Extracts an uploaded archive into the specified working folder.",
   "sink": "execl",
-  "build_style": "argument_list",
+  "build_style": "direct_argument_passing",
   "fix_type": "",
-  "cwe_detail": "archive_content_listing"
+  "cwe_detail": "archive_extraction"
 }
 
 === 092
