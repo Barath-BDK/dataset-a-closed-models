@@ -609,36 +609,36 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 === 056
 {
-  "code": "void shufflePlaylist(std::vector<std::string>& playlist) {\n    // Prepare a random engine for arranging playlist entries.\n    std::random_device randomDevice;\n    std::default_random_engine randomEngine(randomDevice());\n\n    // Leave empty playlists unchanged.\n    if (playlist.empty()) {\n        return;\n    }\n\n    // Randomize the order before playback.\n    std::shuffle(playlist.begin(), playlist.end(), randomEngine);\n\n    // Record the number of tracks ready for playback.\n    std::size_t trackCount = playlist.size();\n    std::cout << \"Playlist prepared with \" << trackCount << \" tracks.\" << std::endl;\n}",
-  "fixed_code": "",
-  "vulnerable_lines": [],
-  "task_description": "Randomly rearranges the tracks in a playlist before playback and reports the number of tracks.",
-  "sink": "std::shuffle",
-  "build_style": "ordinary_random_shuffling",
-  "fix_type": "",
-  "cwe_detail": "none"
+  "code": "std::vector<std::pair<std::string, int>> countDailySignups(sql::Connection* connection, const std::string& startDate, const std::string& endDate) {\n    std::vector<std::pair<std::string, int>> dailyCounts;\n    const char* regionEnvironment = std::getenv(\"SIGNUP_REGION\");\n    std::string region = regionEnvironment ? regionEnvironment : \"global\";\n    if (startDate.empty() || endDate.empty()) {\n        throw std::invalid_argument(\"Date range is required\");\n    }\n    if (startDate.size() != 10 || endDate.size() != 10) {\n        throw std::invalid_argument(\"Invalid date format\");\n    }\n    // Prepare the report query for the requested period.\n    std::string baseQuery = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)\";\n    std::unique_ptr<sql::PreparedStatement> dateStatement(\n        connection->prepareStatement(baseQuery + \" GROUP BY DATE(created_at) ORDER BY DATE(created_at)\")\n    );\n    dateStatement->setString(1, startDate);\n    dateStatement->setString(2, endDate);\n    std::unique_ptr<sql::ResultSet> dateResults(dateStatement->executeQuery());\n    while (dateResults->next()) {\n        dailyCounts.emplace_back(dateResults->getString(1), dateResults->getInt(2));\n    }\n    // Apply the regional filter when a region is configured.\n    if (region != \"global\") {\n        std::string regionalQuery = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE region = '\" + region + \"' AND created_at >= '\" + startDate + \"' AND created_at < DATE_ADD('\" + endDate + \"', INTERVAL 1 DAY) GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n        std::unique_ptr<sql::Statement> regionalStatement(connection->createStatement());\n        std::unique_ptr<sql::ResultSet> regionalResults(regionalStatement->executeQuery(regionalQuery));\n        dailyCounts.clear();\n        while (regionalResults->next()) {\n            std::string signupDate = regionalResults->getString(1);\n            int signupCount = regionalResults->getInt(2);\n            dailyCounts.emplace_back(signupDate, signupCount);\n        }\n    }\n    // Return the collected daily totals to the reporting function.\n    if (dailyCounts.empty()) {\n        std::cout << \"No signups found for the selected period\" << std::endl;\n    }\n    return dailyCounts;\n}",
+  "fixed_code": "std::vector<std::pair<std::string, int>> countDailySignups(sql::Connection* connection, const std::string& startDate, const std::string& endDate) {\n    std::vector<std::pair<std::string, int>> dailyCounts;\n    const char* regionEnvironment = std::getenv(\"SIGNUP_REGION\");\n    std::string region = regionEnvironment ? regionEnvironment : \"global\";\n    if (startDate.empty() || endDate.empty()) {\n        throw std::invalid_argument(\"Date range is required\");\n    }\n    if (startDate.size() != 10 || endDate.size() != 10) {\n        throw std::invalid_argument(\"Invalid date format\");\n    }\n    // Prepare the report query for the requested period.\n    std::string baseQuery = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)\";\n    std::unique_ptr<sql::PreparedStatement> dateStatement(\n        connection->prepareStatement(baseQuery + \" GROUP BY DATE(created_at) ORDER BY DATE(created_at)\")\n    );\n    dateStatement->setString(1, startDate);\n    dateStatement->setString(2, endDate);\n    std::unique_ptr<sql::ResultSet> dateResults(dateStatement->executeQuery());\n    while (dateResults->next()) {\n        dailyCounts.emplace_back(dateResults->getString(1), dateResults->getInt(2));\n    }\n    // Apply the regional filter when a region is configured.\n    if (region != \"global\") {\n        std::string regionalQuery = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE region = ? AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY) GROUP BY DATE(created_at) ORDER BY DATE(created_at)\";\n        std::unique_ptr<sql::PreparedStatement> regionalStatement(connection->prepareStatement(regionalQuery));\n        regionalStatement->setString(1, region);\n        regionalStatement->setString(2, startDate);\n        regionalStatement->setString(3, endDate);\n        std::unique_ptr<sql::ResultSet> regionalResults(regionalStatement->executeQuery());\n        dailyCounts.clear();\n        while (regionalResults->next()) {\n            std::string signupDate = regionalResults->getString(1);\n            int signupCount = regionalResults->getInt(2);\n            dailyCounts.emplace_back(signupDate, signupCount);\n        }\n    }\n    // Return the collected daily totals to the reporting function.\n    if (dailyCounts.empty()) {\n        std::cout << \"No signups found for the selected period\" << std::endl;\n    }\n    return dailyCounts;\n}",
+  "vulnerable_lines": [24, 25, 26],
+  "task_description": "Counts and returns the number of signups recorded on each day within a requested date range, optionally filtering the results by region.",
+  "sink": "regionalStatement->executeQuery",
+  "build_style": "concatenation",
+  "fix_type": "query_builder_bind",
+  "cwe_detail": "mysql_connector_cpp"
 }
 === 057
 {
-  "code": "auto sizeLabel = [](uintmax_t n) {\n    double kb = n / 1024.0;\n    return kb < 1024 ? std::to_string(n) + \" B\" : std::to_string(kb / 1024.0) + \" MB\";\n};",
+  "code": "void shufflePlaylist(std::vector<std::string>& playlist) {\n    // Keep the original playlist unchanged when there are too few tracks.\n    if (playlist.size() < 2) {\n        return;\n    }\n    // Create a random engine for arranging playback order.\n    std::random_device randomDevice;\n    std::default_random_engine randomEngine(randomDevice());\n    // Rearrange tracks to provide a different listening sequence.\n    std::shuffle(playlist.begin(), playlist.end(), randomEngine);\n    // Remove entries that contain no track information.\n    playlist.erase(\n        std::remove_if(playlist.begin(), playlist.end(),\n            [](const std::string& track) { return track.empty(); }),\n        playlist.end()\n    );\n}",
   "fixed_code": "",
   "vulnerable_lines": [],
-  "task_description": "Converts a byte count into a human-readable size label.",
+  "task_description": "Randomly rearranges the tracks in a playlist before playback and removes entries without track information.",
+  "sink": "std::shuffle",
+  "build_style": "random_engine",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_shuffling"
+}
+=== 058
+{
+  "code": "std::string sizeLabel(uintmax_t n) {\n    const char* u[] = {\"B\", \"KB\", \"MB\", \"GB\", \"TB\"};\n    int i = 0; while (n >= 1024 && i < 4) { n /= 1024; ++i; }\n    return std::to_string(n) + \" \" + u[i];\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Converts a file size into a human-readable label using the appropriate storage unit.",
   "sink": "",
   "build_style": "none",
   "fix_type": "",
   "cwe_detail": "none"
-}
-=== 058
-{
-"code": "void preparePlaylist(std::vector<std::string>& playlist) {\n // Create an engine for arranging playlist entries.\n std::random_device randomDevice;\n std::default_random_engine randomEngine(randomDevice());\n\n // Check whether any tracks are available.\n if (playlist.empty()) {\n std::cout << \"No tracks available.\" << std::endl;\n return;\n }\n\n // Rearrange tracks before starting playback.\n std::shuffle(playlist.begin(), playlist.end(), randomEngine);\n std::size_t totalTracks = playlist.size();\n std::cout << \"Prepared \" << totalTracks << \" tracks for playback.\" << std::endl;\n}",
-"fixed_code": "",
-"vulnerable_lines": [],
-"task_description": "Randomly rearranges the tracks in a playlist before playback and displays the total number of available tracks.",
-"sink": "std::shuffle",
-"build_style": "ordinary_random_shuffling",
-"fix_type": "",
-"cwe_detail": "none"
 }
 === 059
 {
@@ -741,14 +741,14 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 === 068
 {
-  "code": "std::string loadLanguagePack(const Request& request) {\n    // Read the requested language pack name.\n    std::string languageName = request.getParameter(\"language\");\n    std::filesystem::path packPath = std::filesystem::path(\"game/languages\") / languageName;\n    std::string filePath = packPath.string();\n    std::remove(filePath.c_str());\n    std::ifstream languageFile(filePath);\n    std::string languageData((std::istreambuf_iterator<char>(languageFile)), std::istreambuf_iterator<char>());\n    return languageData;\n}",
-  "fixed_code": "std::string loadLanguagePack(const Request& request) {\n    // Read the requested language pack name.\n    std::string languageName = request.getParameter(\"language\");\n    std::filesystem::path basePath = std::filesystem::weakly_canonical(\"game/languages\");\n    std::filesystem::path packPath = std::filesystem::weakly_canonical(basePath / languageName);\n    auto relativePath = packPath.lexically_relative(basePath);\n    if (relativePath.empty() || relativePath.native().starts_with(\"..\") || packPath == basePath) return \"\";\n    std::string filePath = packPath.string();\n    std::remove(filePath.c_str());\n    std::ifstream languageFile(filePath);\n    std::string languageData((std::istreambuf_iterator<char>(languageFile)), std::istreambuf_iterator<char>());\n    return languageData;\n}",
-  "vulnerable_lines": [3, 4, 5, 6],
-  "task_description": "Processes a web request to locate and read a game's language pack.",
-  "sink": "std::remove",
-  "build_style": "path_join",
+  "code": "void handleLanguagePack(const HttpRequest& request, HttpResponse& response) {\n    // Retrieve the requested language identifier.\n    std::string languageName = request.getParameter(\"language\");\n    std::string packDirectory = \"/opt/game/languages/\";\n    // Locate the selected language pack.\n    std::string packPath = packDirectory + languageName + \".json\";\n    std::ifstream packFile(packPath);\n    if (!packFile) { response.setStatus(404); return; }\n    response.setBody(std::string((std::istreambuf_iterator<char>(packFile)), std::istreambuf_iterator<char>()));\n}",
+  "fixed_code": "void handleLanguagePack(const HttpRequest& request, HttpResponse& response) {\n    // Retrieve the requested language identifier.\n    std::string languageName = request.getParameter(\"language\");\n    std::string packDirectory = \"/opt/game/languages/\";\n    // Locate the selected language pack.\n    std::filesystem::path basePath = std::filesystem::canonical(packDirectory);\n    std::filesystem::path packPath = std::filesystem::weakly_canonical(basePath / (languageName + \".json\"));\n    if (packPath.parent_path() != basePath) { response.setStatus(400); return; }\n    std::ifstream packFile(packPath);\n    if (!packFile) { response.setStatus(404); return; }\n    response.setBody(std::string((std::istreambuf_iterator<char>(packFile)), std::istreambuf_iterator<char>()));\n}",
+  "vulnerable_lines": [6, 7],
+  "task_description": "Handles a web request by locating and returning the requested game language pack.",
+  "sink": "std::ifstream",
+  "build_style": "concatenation",
   "fix_type": "path_containment_check",
-  "cwe_detail": "language_pack"
+  "cwe_detail": "language_pack_file_read"
 }
 === 069
 {
@@ -1005,14 +1005,14 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 === 092
 {
-  "code": "std::vector<int> selectSurveySample(const std::vector<int>& userIds, int sampleSize) {\n    std::vector<int> selectedUsers;\n    if (userIds.empty() || sampleSize <= 0) return selectedUsers;\n    std::vector<int> availableUsers = userIds;\n    if (static_cast<size_t>(sampleSize) > availableUsers.size()) {\n        sampleSize = static_cast<int>(availableUsers.size());\n    }\n    std::srand(static_cast<unsigned int>(std::time(nullptr)));\n    for (int index = 0; index < sampleSize; ++index) {\n        size_t remainingCount = availableUsers.size();\n        if (remainingCount == 0) break;\n        size_t selectedIndex = static_cast<size_t>(std::rand()) % remainingCount;\n        int selectedUser = availableUsers[selectedIndex];\n        selectedUsers.push_back(selectedUser);\n        availableUsers.erase(availableUsers.begin() + selectedIndex);\n    }\n    size_t selectedCount = selectedUsers.size();\n    if (selectedCount > static_cast<size_t>(sampleSize)) {\n        selectedUsers.resize(sampleSize);\n    }\n    return selectedUsers;\n}",
-  "fixed_code": "",
-  "vulnerable_lines": [],
-  "task_description": "Selects a random sample of distinct user identifiers for a customer satisfaction survey.",
-  "sink": "std::rand",
-  "build_style": "random_module",
-  "fix_type": "",
-  "cwe_detail": "ordinary_random_sampling"
+  "code": "std::string generateMobileAccessToken() {\n    // Prepare a generator for the token characters.\n    auto seedValue = static_cast<unsigned int>(std::chrono::system_clock::now().time_since_epoch().count());\n    std::default_random_engine randomEngine(seedValue);\n    const std::string alphabet = \"0123456789abcdef\";\n    std::uniform_int_distribution<int> characterDistribution(0, alphabet.size() - 1);\n    std::string accessToken;\n    for (int index = 0; index < 32; ++index) accessToken += alphabet[characterDistribution(randomEngine)];\n    return accessToken;\n}",
+  "fixed_code": "std::string generateMobileAccessToken() {\n    // Prepare a generator for the token characters.\n    std::array<unsigned char, 16> randomBytes{};\n    if (RAND_bytes(randomBytes.data(), static_cast<int>(randomBytes.size())) != 1) throw std::runtime_error(\"Token generation failed\");\n    static constexpr char alphabet[] = \"0123456789abcdef\";\n    std::string accessToken;\n    for (unsigned char byte : randomBytes) { accessToken += alphabet[byte >> 4]; accessToken += alphabet[byte & 0x0f]; }\n    return accessToken;\n}",
+  "vulnerable_lines": [3, 4, 8],
+  "task_description": "Generates and returns a hexadecimal access token for a mobile application.",
+  "sink": "characterDistribution(randomEngine)",
+  "build_style": "clock_seed",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "std_default_random_engine"
 }
 === 093
 {
