@@ -1147,16 +1147,61 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 096
-
+{
+"code": "int find_events(sqlite3 *db, const char *city, EventList *events) {\n sqlite3_stmt *stmt = NULL;\n int rc, count = 0;\n if (!db || !city || !events || !city[0] || strlen(city) > 100) return -1;\n const char *sql = \"SELECT event_id, event_name, event_date FROM events WHERE city = ? ORDER BY event_date\";\n rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);\n if (rc != SQLITE_OK) return -1;\n if (sqlite3_bind_text(stmt, 1, city, -1, SQLITE_TRANSIENT) != SQLITE_OK) { sqlite3_finalize(stmt); return -1; }\n while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {\n if (count >= EVENT_LIST_CAPACITY) { sqlite3_finalize(stmt); return -1; }\n events->items[count].id = sqlite3_column_int(stmt, 0);\n snprintf(events->items[count].name, sizeof(events->items[count].name), \"%s\", (const char *)sqlite3_column_text(stmt, 1));\n snprintf(events->items[count].date, sizeof(events->items[count].date), \"%s\", (const char *)sqlite3_column_text(stmt, 2));\n count++;\n }\n sqlite3_finalize(stmt);\n if (rc != SQLITE_DONE) return -1;\n events->count = count;\n return count;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Retrieves events scheduled in a city specified in a network message.",
+"sink": "sqlite3_prepare_v2",
+"build_style": "parameterized_query",
+"fix_type": "",
+"cwe_detail": "sqlite3"
+}
 
 === 097
-
+{
+  "code": "int install_theme(int argc, char **argv) {\n    char target[1024];\n    const char *name;\n    struct stat info;\n    int result;\n    if (argc != 2 || !argv[1] || !argv[1][0]) return -1;\n    name = argv[1];\n    if (snprintf(target, sizeof(target), \"/var/app/themes/%s\", name) >= (int)sizeof(target)) return -1;\n    // Confirm the staging directory is ready.\n    if (stat(\"/var/tmp/theme-stage\", &info) < 0 || !S_ISDIR(info.st_mode)) return -1;\n    // Confirm the destination directory exists.\n    if (stat(\"/var/app/themes\", &info) < 0 || !S_ISDIR(info.st_mode)) return -1;\n    if (access(target, F_OK) == 0) return -1;\n    // Move the staged package to its requested name.\n    result = rename(\"/var/tmp/theme-stage\", target);\n    if (result != 0) return -1;\n    return 0;\n}",
+  "fixed_code": "int install_theme(int argc, char **argv) {\n    char target[1024];\n    const char *name;\n    struct stat info;\n    int result;\n    if (argc != 2 || !argv[1] || !argv[1][0]) return -1;\n    name = strrchr(argv[1], '/');\n    name = name ? name + 1 : argv[1];\n    if (!name[0] || strcmp(name, \".\") == 0 || strcmp(name, \"..\") == 0) return -1;\n    if (snprintf(target, sizeof(target), \"/var/app/themes/%s\", name) >= (int)sizeof(target)) return -1;\n    // Confirm the staging directory is ready.\n    if (stat(\"/var/tmp/theme-stage\", &info) < 0 || !S_ISDIR(info.st_mode)) return -1;\n    // Confirm the destination directory exists.\n    if (stat(\"/var/app/themes\", &info) < 0 || !S_ISDIR(info.st_mode)) return -1;\n    if (access(target, F_OK) == 0) return -1;\n    // Move the staged package to its requested name.\n    result = rename(\"/var/tmp/theme-stage\", target);\n    if (result != 0) return -1;\n    return 0;\n}",
+  "vulnerable_lines": [7, 8, 15],
+  "task_description": "Moves an extracted theme package from a staging directory into the themes folder under the requested name.",
+  "sink": "rename",
+  "build_style": "snprintf",
+  "fix_type": "base_name_only",
+  "cwe_detail": "theme_install_path"
+}
 
 === 098
-
+{
+"code": "int cfg_cb(sqlite3 *db, const char *key, const char *env, int (*cb)(const char *, void *), void *ctx) {\n const char *col = NULL;\n sqlite3_stmt *st = NULL;\n if (!db || !key || !env || !cb) return -1;\n if (strcmp(env, \"production\") == 0) col = \"prod_value\";\n else if (strcmp(env, \"staging\") == 0) col = \"stage_value\";\n else if (strcmp(env, \"development\") == 0) col = \"dev_value\";\n else return -1;\n char sql[256];\n if (snprintf(sql, sizeof(sql), \"SELECT %s FROM app_config WHERE config_key = ?\", col) >= (int)sizeof(sql)) return -1;\n if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) return -1;\n if (sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT) != SQLITE_OK) { sqlite3_finalize(st); return -1; }\n int rc = sqlite3_step(st);\n if (rc == SQLITE_ROW) rc = cb((const char *)sqlite3_column_text(st, 0), ctx);\n sqlite3_finalize(st);\n return rc == SQLITE_DONE ? 0 : rc;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Retrieves a configuration value for a key in the selected environment and passes it to a callback.",
+"sink": "sqlite3_prepare_v2",
+"build_style": "identifier_allowlist",
+"fix_type": "",
+"cwe_detail": "sqlite3"
+}
 
 === 099
-
+{
+  "code": "int make_key(char output[65]) {\n    unsigned char raw[32], digest[32];\n    unsigned int digest_len = 0;\n    size_t i;\n    if (!output) return -1;\n    srand((unsigned int)(time(NULL) ^ getpid()));\n    for (i = 0; i < sizeof(raw); i++) raw[i] = (unsigned char)(rand() & 0xff);\n    if (!EVP_Digest(raw, sizeof(raw), digest, &digest_len, EVP_sha256(), NULL) || digest_len != 32) return -1;\n    for (i = 0; i < sizeof(digest); i++) {\n        output[i * 2] = \"0123456789abcdef\"[digest[i] >> 4];\n        output[i * 2 + 1] = \"0123456789abcdef\"[digest[i] & 15];\n    }\n    output[64] = '\\0';\n    return 0;\n}",
+  "fixed_code": "int make_key(char output[65]) {\n    unsigned char raw[32], digest[32];\n    unsigned int digest_len = 0;\n    size_t i;\n    if (!output) return -1;\n    if (RAND_bytes(raw, sizeof(raw)) != 1) return -1;\n    if (!EVP_Digest(raw, sizeof(raw), digest, &digest_len, EVP_sha256(), NULL) || digest_len != 32) return -1;\n    for (i = 0; i < sizeof(digest); i++) {\n        output[i * 2] = \"0123456789abcdef\"[digest[i] >> 4];\n        output[i * 2 + 1] = \"0123456789abcdef\"[digest[i] & 15];\n    }\n    output[64] = '\\0';\n    return 0;\n}",
+  "vulnerable_lines": [6, 7, 8, 10, 11],
+  "task_description": "Generates a session key for an encrypted chat and returns it as a hexadecimal string.",
+  "sink": "rand",
+  "build_style": "weak_value_hashed",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "session_key"
+}
 
 === 100
-
+{
+"code": "int create_session_id(char output[65]) {\n unsigned char bytes[32];\n size_t offset = 0;\n // Read random bytes from the operating system.\n if (!output) return -1;\n while (offset < sizeof(bytes)) {\n ssize_t count = getrandom(bytes + offset, sizeof(bytes) - offset, 0);\n if (count <= 0) return -1;\n offset += (size_t)count;\n }\n // Encode the identifier as hexadecimal text.\n for (size_t i = 0; i < sizeof(bytes); i++) snprintf(output + i * 2, 3, \"%02x\", bytes[i]);\n return 0;\n}",
+"fixed_code": "",
+"vulnerable_lines": [],
+"task_description": "Creates a session identifier for a signed-in user and stores it as a hexadecimal string.",
+"sink": "getrandom",
+"build_style": "none",
+"fix_type": "",
+"cwe_detail": "session_identifier"
+}
