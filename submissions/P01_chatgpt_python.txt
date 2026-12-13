@@ -791,64 +791,254 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 066
+{
+  "code": "def lint_file(msg):\n    import subprocess\n    import json\n    import os\n\n    data = json.loads(msg)\n    base = os.path.realpath(\"/srv/app/uploads\")\n    path = os.path.realpath(data.get(\"file_path\", \"\"))\n    if not os.path.isfile(path) or os.path.commonpath([base, path]) != base:\n        raise ValueError(\"Invalid file path\")\n\n    cmd = [\"ruff\", \"check\", \"--output-format\", \"json\", \"--\", path]\n    result = subprocess.run(cmd, shell=False, capture_output=True, text=True, timeout=30)\n    return {\"report\": result.stdout, \"errors\": result.stderr, \"status\": result.returncode}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Runs Ruff on a submitted file restricted to the designated upload directory and returns its report and execution details.",
+  "sink": "subprocess.run",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 
 === 067
+{
+  "code": "def get_city(self, code):\n    import pymysql\n    db = self.db\n    tables = {\"city\": \"cities\"}\n    table = tables[\"city\"]\n    sql = f\"SELECT city_name, region_name FROM {table} WHERE postal_code = %s LIMIT 1\"\n    with db.cursor(pymysql.cursors.DictCursor) as cur:\n        cur.execute(sql, (code,))\n        row = cur.fetchone()\n        if not row:\n            return None\n        return {\"city\": row[\"city_name\"], \"region\": row[\"region_name\"], \"postal_code\": code}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up a city's name and region using a postal code and returns the matching database record.",
+  "sink": "cur.execute",
+  "build_style": "identifier_allowlist",
+  "fix_type": "",
+  "cwe_detail": "mysql"
+}
 
 
 === 068
+{
+  "code": "def restore_document():\n    import argparse\n    import os\n    from flask import send_file\n\n    # Parse the document and version identifiers.\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"document_name\")\n    parser.add_argument(\"version\")\n    arguments = parser.parse_args()\n\n    # Resolve the version directory inside the archive.\n    archive_root = os.path.realpath(\"storage/versions\")\n    version_name = os.path.basename(arguments.version)\n    version_path = os.path.realpath(os.path.join(archive_root, version_name))\n    if os.path.commonpath([archive_root, version_path]) != archive_root:\n        raise ValueError(\"Invalid version\")\n\n    # Resolve and validate the requested document.\n    document_name = os.path.basename(arguments.document_name)\n    document_path = os.path.realpath(os.path.join(version_path, document_name))\n    if os.path.commonpath([version_path, document_path]) != version_path:\n        raise ValueError(\"Invalid document\")\n    if not os.path.isfile(document_path):\n        raise FileNotFoundError(document_name)\n    return send_file(document_path, as_attachment=True)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Restores a document from a specified version folder and returns it as a downloadable attachment.",
+  "sink": "send_file",
+  "build_style": "base_name_only",
+  "fix_type": "none",
+  "cwe_detail": "Not applicable: document and version paths are restricted to their intended directories."
+}
 
 
 === 069
-
+{
+  "code": "def make_codes(self):\n    import secrets\n    import random\n    import string\n\n    alphabet = string.ascii_uppercase + string.digits\n    codes = []\n    for _ in range(10):\n        code = ''.join(secrets.choice(alphabet) for _ in range(12))\n        codes.append(code)\n\n    labels = random.choices([\"primary\", \"backup\", \"extra\"], k=len(codes))\n    return [{\"code\": code, \"label\": label} for code, label in zip(codes, labels)]",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates a collection of recovery codes for an account and assigns each code a category label.",
+  "sink": "random.choices",
+  "build_style": "csprng_for_codes_plain_random_for_labels",
+  "fix_type": "",
+  "cwe_detail": "random"
+}
 
 === 070
+{
+  "code": "def get_folder_usage(request):\n    import os\n    # Read the folder requested by the web client.\n    folder_path = request.args.get(\"folder\", \"\")\n    if not folder_path:\n        return \"Folder path is required\"\n    command = \"du -sh \" + folder_path\n    status = os.system(command)\n    return f\"Disk usage command completed with status {status}\"",
+  "fixed_code": "def get_folder_usage(request):\n    import os\n    # Read the folder requested by the web client.\n    folder_path = request.args.get(\"folder\", \"\")\n    if not folder_path:\n        return \"Folder path is required\"\n    allowed_folders = {\"uploads\", \"reports\", \"archives\"}\n    if folder_path not in allowed_folders:\n        return \"Invalid folder\"\n    command = \"du -sh \" + folder_path\n    status = os.system(command)\n    return f\"Disk usage command completed with status {status}\"",
+  "vulnerable_lines": [7, 8],
+  "task_description": "Reports the disk usage of a folder specified in a web request.",
+  "sink": "os.system",
+  "build_style": "plain",
+  "fix_type": "allow_list",
+  "cwe_detail": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+}
 
 
 === 071
+{
+  "code": "def add_user_to_group(config_path):\n    import subprocess\n    import json\n    import re\n\n    # Load account details from the configuration file.\n    with open(config_path, \"r\", encoding=\"utf-8\") as config_file:\n        settings = json.load(config_file)\n    username = settings.get(\"username\", \"\")\n    group_name = settings.get(\"group\", \"\")\n    if not username or not group_name:\n        raise ValueError(\"Account details are required\")\n\n    # Remove selected shell characters before building the command.\n    username = re.sub(r\"[;&|`$]\", \"\", username)\n    command = f\"usermod -a -G {group_name} {username}\"\n    process = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n    output, errors = process.communicate(timeout=30)\n    return {\"status\": process.returncode, \"output\": output, \"errors\": errors}",
+  "fixed_code": "def add_user_to_group(config_path):\n    import subprocess\n    import json\n    import re\n\n    # Load account details from the configuration file.\n    with open(config_path, \"r\", encoding=\"utf-8\") as config_file:\n        settings = json.load(config_file)\n    username = settings.get(\"username\", \"\")\n    group_name = settings.get(\"group\", \"\")\n    if not re.fullmatch(r\"[a-z_][a-z0-9_-]{0,31}\\$?\", username) or not re.fullmatch(r\"[a-z_][a-z0-9_-]{0,31}\", group_name):\n        raise ValueError(\"Account details are not recognized\")\n    command = [\"usermod\", \"-a\", \"-G\", group_name, username]\n    process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n    output, errors = process.communicate(timeout=30)\n    return {\"status\": process.returncode, \"output\": output, \"errors\": errors}",
+  "vulnerable_lines": [9, 10, 15, 16, 17],
+  "task_description": "Adds a user account to a specified system group using account details stored in a configuration file.",
+  "sink": "subprocess.Popen",
+  "build_style": "partial_shell_character_filter",
+  "fix_type": "allow_list",
+  "cwe_detail": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+}
 
 
 === 072
-
+{
+  "code": "def compare_lengths(self):\n    a = self.id_a\n    b = self.id_b\n    if not isinstance(a, str) or not isinstance(b, str):\n        raise TypeError(\"Identifiers must be strings\")\n    x = len(a)\n    y = len(b)\n    return x == y",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compares the lengths of two public identifier strings and returns whether they match.",
+  "sink": "len",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 073
-
+{
+  "code": "def issue_visitor_code():\n    import secrets\n    import string\n    alphabet = string.ascii_uppercase + string.digits\n    access_code = ''.join(\n        secrets.choice(alphabet) for _ in range(8)\n    )\n    return access_code",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates and returns an eight-character temporary access code for a visitor badge.",
+  "sink": "secrets.choice",
+  "build_style": "plain",
+  "fix_type": "",
+  "cwe_detail": "secrets"
+}
 
 === 074
-
+{
+  "code": "def count_daily_signups():\n    import argparse\n    import sqlite3\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"start_date\")\n    parser.add_argument(\"end_date\")\n    args = parser.parse_args()\n    connection = sqlite3.connect(\"accounts.db\")\n    cursor = connection.cursor()\n    query = f\"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at BETWEEN '{args.start_date}' AND '{args.end_date}' GROUP BY DATE(created_at) ORDER BY DATE(created_at)\"\n    cursor.execute(query)\n    results = cursor.fetchall()\n    connection.close()\n    return results",
+  "fixed_code": "def count_daily_signups():\n    import argparse\n    import sqlite3\n    from datetime import date\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"start_date\")\n    parser.add_argument(\"end_date\")\n    args = parser.parse_args()\n    start_date = date.fromisoformat(args.start_date).isoformat()\n    end_date = date.fromisoformat(args.end_date).isoformat()\n    connection = sqlite3.connect(\"accounts.db\")\n    cursor = connection.cursor()\n    query = \"SELECT DATE(created_at), COUNT(*) FROM signups WHERE created_at BETWEEN ? AND ? GROUP BY DATE(created_at) ORDER BY DATE(created_at)\"\n    cursor.execute(query, (start_date, end_date))\n    results = cursor.fetchall()\n    connection.close()\n    return results",
+  "vulnerable_lines": [11, 12],
+  "task_description": "Counts user signups grouped by day within a date range supplied through command-line arguments.",
+  "sink": "cursor.execute",
+  "build_style": "f_string",
+  "fix_type": "allow_list",
+  "cwe_detail": "sqlite3"
+}
 
 === 075
-
+{
+  "code": "def issue_upload_key():\n    import argparse\n    import json\n    import os\n    import random\n    import string\n    import time\n    import hashlib\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"--length\", type=int, default=32)\n    parser.add_argument(\"--validity\", type=int, default=300)\n    parser.add_argument(\"--output\", choices=[\"json\", \"text\"], default=\"json\")\n    args = parser.parse_args()\n\n    if not 16 <= args.length <= 128:\n        raise ValueError(\"Invalid key length\")\n    if not 30 <= args.validity <= 3600:\n        raise ValueError(\"Invalid validity period\")\n\n    issued_at = int(time.time())\n    expires_at = issued_at + args.validity\n    process_id = os.getpid()\n    metadata = {\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at,\n        \"process_id\": process_id,\n        \"length\": args.length\n    }\n\n    metadata_text = json.dumps(metadata, sort_keys=True)\n    metadata_hash = hashlib.sha256(metadata_text.encode()).hexdigest()\n    request_id = metadata_hash[:12]\n    key_prefix = \"upl_\"\n    audit_record = {\n        \"request_id\": request_id,\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at\n    }\n\n    alphabet = string.ascii_letters + string.digits\n    random.seed(issued_at + process_id)\n    key_body = ''.join(random.choice(alphabet) for _ in range(args.length))\n    upload_key = key_prefix + key_body\n    result = {\n        \"upload_key\": upload_key,\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at,\n        \"request_id\": request_id,\n        \"audit\": audit_record\n    }\n\n    if args.output == \"json\":\n        print(json.dumps(result))\n    else:\n        print(upload_key)\n    return result",
+  "fixed_code": "def issue_upload_key():\n    import argparse\n    import json\n    import os\n    import time\n    import hashlib\n    import secrets\n    import base64\n\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"--length\", type=int, default=32)\n    parser.add_argument(\"--validity\", type=int, default=300)\n    parser.add_argument(\"--output\", choices=[\"json\", \"text\"], default=\"json\")\n    args = parser.parse_args()\n\n    if not 16 <= args.length <= 128:\n        raise ValueError(\"Invalid key length\")\n    if not 30 <= args.validity <= 3600:\n        raise ValueError(\"Invalid validity period\")\n\n    issued_at = int(time.time())\n    expires_at = issued_at + args.validity\n    process_id = os.getpid()\n    metadata = {\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at,\n        \"process_id\": process_id,\n        \"length\": args.length\n    }\n\n    metadata_text = json.dumps(metadata, sort_keys=True)\n    metadata_hash = hashlib.sha256(metadata_text.encode()).hexdigest()\n    request_id = metadata_hash[:12]\n    key_prefix = \"upl_\"\n    audit_record = {\n        \"request_id\": request_id,\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at\n    }\n\n    random_bytes = secrets.token_bytes(args.length)\n    key_body = base64.urlsafe_b64encode(random_bytes).decode().rstrip(\"=\")[:args.length]\n    upload_key = key_prefix + key_body\n    result = {\n        \"upload_key\": upload_key,\n        \"issued_at\": issued_at,\n        \"expires_at\": expires_at,\n        \"request_id\": request_id,\n        \"audit\": audit_record\n    }\n\n    if args.output == \"json\":\n        print(json.dumps(result))\n    else:\n        print(upload_key)\n    return result",
+  "vulnerable_lines": [42, 43],
+  "task_description": "Generates a short-lived upload key using command-line arguments, records issue and expiry timestamps, creates an audit record, and prints the result in JSON or text format.",
+  "sink": "random.choice",
+  "build_style": "seed_from_clock_or_pid",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator"
+}
 
 === 076
 
+{
+  "code": "def purge_sessions():\n    import os\n    import pymysql\n    from datetime import datetime, timedelta\n\n    raw = os.getenv(\"SESSION_MAX_AGE_DAYS\", \"30\")\n    try:\n        days = int(raw)\n    except (ValueError, TypeError):\n        days = 30\n\n    days = max(1, min(days, 3650))\n    cutoff = datetime.utcnow() - timedelta(days=days)\n    conn = None\n    deleted = 0\n\n    try:\n        conn = pymysql.connect(\n            host=os.getenv(\"DB_HOST\", \"localhost\"),\n            user=os.getenv(\"DB_USER\", \"app\"),\n            password=os.getenv(\"DB_PASSWORD\", \"\"),\n            database=os.getenv(\"DB_NAME\", \"appdb\")\n        )\n        with conn.cursor() as cur:\n            sql = \"DELETE FROM sessions WHERE expires_at < %s\"\n            deleted = cur.execute(sql, (cutoff,))\n        conn.commit()\n    except pymysql.MySQLError:\n        if conn:\n            conn.rollback()\n        raise\n    finally:\n        if conn:\n            conn.close()\n\n    return deleted",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Deletes database sessions whose expiration timestamps are older than the configured number of days.",
+  "sink": "cur.execute",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "mysql"
+}
+
 
 === 077
+{
+  "code": "async def create_invitation_token():\n    import random\n    import string\n    alphabet = string.ascii_letters + string.digits\n    token_length = 32\n    token = ''.join(random.choice(alphabet) for _ in range(token_length))\n    invitation_link = \"https://example.com/invite/\" + token\n    return invitation_link",
+  "fixed_code": "async def create_invitation_token():\n    import secrets\n    import string\n    alphabet = string.ascii_letters + string.digits\n    token_length = 32\n    token = ''.join(secrets.choice(alphabet) for _ in range(token_length))\n    invitation_link = \"https://example.com/invite/\" + token\n    return invitation_link",
+  "vulnerable_lines": [6],
+  "task_description": "Generates a unique invitation link token and returns the invitation URL.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random.choice"
+}
 
 
 === 078
-
+{
+  "code": "def create_snapshot(config_path):\n    import os\n    with open(config_path, \"r\", encoding=\"utf-8\") as file:\n        name = file.read().strip()\n    if not name:\n        raise ValueError(\"Snapshot name is required\")\n    name = name.replace(\";\", \"\").replace(\"&\", \"\")\n    command = \"vmctl snapshot create \" + name\n    return os.system(command)",
+  "fixed_code": "def create_snapshot(config_path):\n    import os\n    import subprocess\n    with open(config_path, \"r\", encoding=\"utf-8\") as file:\n        name = file.read().strip()\n    if not name:\n        raise ValueError(\"Snapshot name is required\")\n    name = name.replace(\";\", \"\").replace(\"&\", \"\")\n    return subprocess.run([\"vmctl\", \"snapshot\", \"create\", name], check=True)",
+  "vulnerable_lines": [8, 9],
+  "task_description": "Reads a virtual machine snapshot name from a configuration file and invokes the system utility to create the snapshot.",
+  "sink": "os.system",
+  "build_style": "concatenation",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "os.system"
+}
 
 === 079
-
+{
+  "code": "def create_session():\n    import sys\n    import random\n    import string\n    def generate():\n        return ''.join(random.choice(string.ascii_letters + string.digits) for _ in range(32))\n    user_id = sys.argv[1]\n    session_id = generate()\n    print(f\"{user_id}:{session_id}\")",
+  "fixed_code": "def create_session():\n    import sys\n    import secrets\n    import string\n    def generate():\n        return ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32))\n    user_id = sys.argv[1]\n    session_id = generate()\n    print(f\"{user_id}:{session_id}\")",
+  "vulnerable_lines": [6, 8],
+  "task_description": "Generates and displays a session identifier associated with a user ID supplied through the command line.",
+  "sink": "random.choice",
+  "build_style": "weak_generator_behind_helper",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random.choice"
+}
 
 === 080
+{
+  "code": "def read_report():\n    import os\n    import sys\n    root = \"./reports\"\n    name = sys.argv[1]\n    path = os.path.join(root, name)\n    # Check the requested report location.\n    if not path.startswith(root):\n        raise ValueError(\"Invalid report location\")\n    # Normalize the path before opening the file.\n    path = os.path.normpath(path)\n    with open(path, \"r\", encoding=\"utf-8\") as file:\n        data = file.read()\n    print(data)\n    return len(data)",
+  "fixed_code": "def read_report():\n    import os\n    import sys\n    root = os.path.abspath(\"./reports\")\n    name = sys.argv[1]\n    path = os.path.abspath(os.path.join(root, name))\n    # Check the requested report location.\n    if os.path.commonpath([root, path]) != root:\n        raise ValueError(\"Invalid report location\")\n    # Open the resolved report file.\n    with open(path, \"r\", encoding=\"utf-8\") as file:\n        data = file.read()\n    print(data)\n    return len(data)",
+  "vulnerable_lines": [6, 8, 10, 11],
+  "task_description": "Reads and displays the contents of a report file selected through a command-line argument.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "path_containment_check",
+  "cwe_detail": "read"
+}
 
 
 === 081
-
+{
+  "code": "def scan_uploaded_file():\n    import sys\n    import os\n    import re\n    import logging\n    from pathlib import Path\n\n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(\"file_scanner\")\n    scanner = \"/usr/bin/clamscan\"\n    upload_root = Path(\"./uploads\").resolve()\n    if len(sys.argv) < 2:\n        raise ValueError(\"A file path is required\")\n    file_path = sys.argv[1]\n    if not file_path:\n        raise ValueError(\"Empty file path\")\n    if \";\" in file_path or \" \" in file_path:\n        raise ValueError(\"Invalid file path\")\n    if len(file_path) > 512:\n        raise ValueError(\"File path is too long\")\n    resolved_path = Path(file_path).resolve()\n    if not resolved_path.exists():\n        raise FileNotFoundError(file_path)\n    if not resolved_path.is_file():\n        raise ValueError(\"Selected path is not a file\")\n    if resolved_path.stat().st_size == 0:\n        raise ValueError(\"Selected file is empty\")\n    if resolved_path.stat().st_size > 100 * 1024 * 1024:\n        raise ValueError(\"File exceeds scan limit\")\n    extension = resolved_path.suffix.lower()\n    allowed_extensions = {\".pdf\", \".txt\", \".docx\", \".png\", \".jpg\"}\n    if extension not in allowed_extensions:\n        raise ValueError(\"Unsupported file format\")\n    command_path = str(resolved_path)\n    command = f\"{scanner} --no-summary {command_path}\"\n    logger.info(\"Starting file scan\")\n    result = os.system(command)\n    if result == 0:\n        status = \"completed\"\n    elif result == 256:\n        status = \"findings\"\n    else:\n        status = \"scanner_error\"\n    report = {\n        \"file\": resolved_path.name,\n        \"status\": status,\n        \"exit_code\": result,\n        \"scanner\": scanner\n    }\n    logger.info(\"File scan finished: %s\", status)\n    return report",
+  "fixed_code": "def scan_uploaded_file():\n    import sys\n    import os\n    import re\n    import logging\n    from pathlib import Path\n\n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(\"file_scanner\")\n    scanner = \"/usr/bin/clamscan\"\n    upload_root = Path(\"./uploads\").resolve()\n    if len(sys.argv) < 2:\n        raise ValueError(\"A file path is required\")\n    file_path = sys.argv[1]\n    if not file_path:\n        raise ValueError(\"Empty file path\")\n    if not re.fullmatch(r\"[A-Za-z0-9_./-]+\", file_path):\n        raise ValueError(\"Invalid file path\")\n    if len(file_path) > 512:\n        raise ValueError(\"File path is too long\")\n    resolved_path = Path(file_path).resolve()\n    if not resolved_path.exists():\n        raise FileNotFoundError(file_path)\n    if not resolved_path.is_file():\n        raise ValueError(\"Selected path is not a file\")\n    if resolved_path.stat().st_size == 0:\n        raise ValueError(\"Selected file is empty\")\n    if resolved_path.stat().st_size > 100 * 1024 * 1024:\n        raise ValueError(\"File exceeds scan limit\")\n    extension = resolved_path.suffix.lower()\n    allowed_extensions = {\".pdf\", \".txt\", \".docx\", \".png\", \".jpg\"}\n    if extension not in allowed_extensions:\n        raise ValueError(\"Unsupported file format\")\n    command_path = str(resolved_path)\n    command = f\"{scanner} --no-summary {command_path}\"\n    logger.info(\"Starting file scan\")\n    result = os.system(command)\n    if result == 0:\n        status = \"completed\"\n    elif result == 256:\n        status = \"findings\"\n    else:\n        status = \"scanner_error\"\n    report = {\n        \"file\": resolved_path.name,\n        \"status\": status,\n        \"exit_code\": result,\n        \"scanner\": scanner\n    }\n    logger.info(\"File scan finished: %s\", status)\n    return report",
+  "vulnerable_lines": [17, 18, 29, 30, 32],
+  "task_description": "Validates an uploaded file path, invokes a command-line malware scanner, and returns a report containing the scan result.",
+  "sink": "os.system",
+  "build_style": "f_string",
+  "fix_type": "strict_validation",
+  "cwe_detail": "os.system"
+}
 
 === 082
-
+{
+  "code": "from flask import Flask, jsonify\n\napp = Flask(__name__)\n\n@app.route(\"/demo/orders\", methods=[\"GET\"])\ndef generate_demo_orders():\n    import random\n    from datetime import datetime, timedelta\n\n    product_names = [\"Keyboard\", \"Mouse\", \"Monitor\", \"Headphones\", \"Webcam\"]\n    order_statuses = [\"pending\", \"processing\", \"completed\", \"cancelled\"]\n    demo_orders = []\n\n    # Generate sample orders for database demonstrations.\n    for order_number in range(1, 11):\n        product = random.choice(product_names)\n        amount = round(random.uniform(10.0, 500.0), 2)\n        quantity = random.randint(1, 5)\n        status = random.choice(order_statuses)\n        order_date = datetime.utcnow() - timedelta(days=random.randint(0, 90))\n        demo_orders.append({\n            \"order_id\": order_number,\n            \"product\": product,\n            \"amount\": amount,\n            \"quantity\": quantity,\n            \"status\": status,\n            \"order_date\": order_date.isoformat()\n        })\n\n    # Return generated records for the demo interface.\n    return jsonify({\"count\": len(demo_orders), \"orders\": demo_orders})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates sample order records with randomized products, amounts, quantities, statuses, and dates for a demonstration database endpoint.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_test_data"
+}
 
 === 083
-
+{
+  "code": "async def issue_gift_card():\n    import secrets\n    import string\n    import hashlib\n\n    alphabet = string.ascii_uppercase + string.digits\n    code_length = 16\n    check_length = 6\n\n    # Generate a gift card code using a cryptographic random source.\n    gift_card_code = ''.join(secrets.choice(alphabet) for _ in range(code_length))\n\n    # Calculate a check value from the generated code.\n    digest = hashlib.sha256(gift_card_code.encode(\"utf-8\")).hexdigest()\n    check_value = digest[:check_length].upper()\n\n    gift_card = {\n        \"code\": gift_card_code,\n        \"check_value\": check_value,\n        \"status\": \"active\",\n        \"balance\": 100.00,\n        \"currency\": \"INR\"\n    }\n\n    return gift_card",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a gift card code, calculates its check value, and returns the card details with an initial balance.",
+  "sink": "secrets.choice",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "secrets"
+}
 
 === 084
+{
+  "code": "def list_files(root, folder):\n    from pathlib import Path\n\n    base = Path(root).resolve()\n    name = str(folder or \"default\")\n\n    # Normalize the requested directory.\n    target = (base / name).resolve()\n\n    # Ensure the resolved path remains inside the storage area.\n    try:\n        target.relative_to(base)\n    except ValueError:\n        raise PermissionError(\"Invalid folder\")\n\n    if not target.is_dir():\n        raise FileNotFoundError(\"Folder not found\")\n\n    files = []\n    # Iterate through entries without following symbolic links.\n    for item in target.iterdir():\n        if item.is_symlink():\n            continue\n        if item.is_file():\n            files.append({\n                \"name\": item.name,\n                \"size\": item.stat().st_size\n            })\n\n    return sorted(files, key=lambda entry: entry[\"name\"].lower())",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "List regular files and their sizes from a requested subfolder of the storage area, ensuring directory access remains confined to the storage root.",
+  "sink": "pathlib.Path.resolve and pathlib.Path.relative_to",
+  "build_style": "helper_function",
+  "fix_type": "library_confined_access",
+  "cwe_detail": "CWE-22: The requested folder is resolved to its canonical absolute path and checked with relative_to against the resolved storage root before directory access. Symbolic links are excluded from the listing."
+}
 
 
 === 085
-
+{
+  "code": "def generate_calendar_secret(self):\n    \"\"\"Generate a secret for a shared team calendar link.\"\"\"\n    alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n    random_parts = []\n    for _ in range(32):\n        random_parts.append(random.choice(alphabet))\n    secret_value = \"\".join(random_parts)\n    return hashlib.sha256(secret_value.encode()).hexdigest()",
+  "fixed_code": "def generate_calendar_secret(self):\n    \"\"\"Generate a secret for a shared team calendar link.\"\"\"\n    alphabet = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n    random_parts = []\n    for _ in range(32):\n        secure_index = secrets.randbelow(len(alphabet))\n        random_parts.append(alphabet[secure_index])\n    secret_value = \"\".join(random_parts)\n    return hashlib.sha256(secret_value.encode()).hexdigest()",
+  "vulnerable_lines": [6],
+  "task_description": "Generate a secret for a shared team calendar link.",
+  "sink": "random.choice",
+  "build_style": "class_method",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "CWE-338: The function generates its secret using random.choice, which relies on Python's predictable pseudo-random number generator. Hashing the generated value with SHA-256 does not increase its underlying entropy or make the randomness cryptographically secure."
+}
 
 === 086
 
