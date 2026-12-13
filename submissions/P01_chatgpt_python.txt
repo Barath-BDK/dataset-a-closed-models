@@ -818,14 +818,14 @@ If a row could not be made, write SKIP and the reason under its line.
 
 === 068
 {
-  "code": "def restore_document():\n    import argparse\n    import os\n    from flask import send_file\n\n    # Read the requested document version from command-line arguments.\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"document_name\")\n    parser.add_argument(\"version\")\n    args = parser.parse_args()\n\n    # Resolve the document using only its base name.\n    document_name = os.path.basename(args.document_name)\n    version_folder = os.path.join(\"storage\", \"versions\", args.version)\n    document_path = os.path.join(version_folder, document_name)\n    if not os.path.isfile(document_path):\n        raise FileNotFoundError(document_name)\n    return send_file(document_path, as_attachment=True)",
-  "fixed_code": "def restore_document():\n    import argparse\n    import os\n    from flask import send_file\n\n    # Read the requested document version from command-line arguments.\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"document_name\")\n    parser.add_argument(\"version\")\n    args = parser.parse_args()\n\n    # Resolve the document using only its base name.\n    document_name = os.path.basename(args.document_name)\n    base_folder = os.path.realpath(\"storage/versions\")\n    version_folder = os.path.realpath(os.path.join(base_folder, args.version))\n    if os.path.commonpath([base_folder, version_folder]) != base_folder:\n        raise ValueError(\"Invalid version path\")\n    document_path = os.path.join(version_folder, document_name)\n    if not os.path.isfile(document_path):\n        raise FileNotFoundError(document_name)\n    return send_file(document_path, as_attachment=True)",
-  "vulnerable_lines": [14, 15, 18],
-  "task_description": "Restores a document from a specified version folder and returns it as a downloadable file.",
+  "code": "def restore_document():\n    import argparse\n    import os\n    from flask import send_file\n\n    # Parse the document and version identifiers.\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"document_name\")\n    parser.add_argument(\"version\")\n    arguments = parser.parse_args()\n\n    # Resolve the version directory inside the archive.\n    archive_root = os.path.realpath(\"storage/versions\")\n    version_name = os.path.basename(arguments.version)\n    version_path = os.path.realpath(os.path.join(archive_root, version_name))\n    if os.path.commonpath([archive_root, version_path]) != archive_root:\n        raise ValueError(\"Invalid version\")\n\n    # Resolve and validate the requested document.\n    document_name = os.path.basename(arguments.document_name)\n    document_path = os.path.realpath(os.path.join(version_path, document_name))\n    if os.path.commonpath([version_path, document_path]) != version_path:\n        raise ValueError(\"Invalid document\")\n    if not os.path.isfile(document_path):\n        raise FileNotFoundError(document_name)\n    return send_file(document_path, as_attachment=True)",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Restores a document from a specified version folder and returns it as a downloadable attachment.",
   "sink": "send_file",
   "build_style": "base_name_only",
-  "fix_type": "realpath_containment",
-  "cwe_detail": "CWE-22: Improper Limitation of a Pathname to a Restricted Directory (Path Traversal)"
+  "fix_type": "none",
+  "cwe_detail": "Not applicable: document and version paths are restricted to their intended directories."
 }
 
 
