@@ -916,16 +916,18 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 076
+
 {
-"code": "def purge_sessions():\n import os\n import pymysql\n from datetime import datetime, timedelta\n\n raw = os.getenv(\"SESSION_MAX_AGE_DAYS\", \"30\")\n try:\n days = int(raw)\n except ValueError:\n days = 30\n if days < 1:\n days = 30\n if days > 3650:\n days = 3650\n\n cutoff = datetime.utcnow() - timedelta(days=days)\n conn = None\n deleted = 0\n try:\n conn = pymysql.connect(\n host=os.getenv(\"DB_HOST\", \"localhost\"),\n user=os.getenv(\"DB_USER\", \"app\"),\n password=os.getenv(\"DB_PASSWORD\", \"\"),\n database=os.getenv(\"DB_NAME\", \"appdb\")\n )\n with conn.cursor() as cur:\n sql = \"DELETE FROM sessions WHERE expires_at < %s\"\n deleted = cur.execute(sql, (cutoff,))\n conn.commit()\n except pymysql.MySQLError:\n if conn:\n conn.rollback()\n raise\n finally:\n if conn:\n conn.close()\n return deleted",
-"fixed_code": "",
-"vulnerable_lines": [],
-"task_description": "Deletes database sessions whose expiration timestamps are older than the configured number of days.",
-"sink": "cur.execute",
-"build_style": "none",
-"fix_type": "",
-"cwe_detail": "mysql"
+  "code": "def purge_sessions():\n    import os\n    import pymysql\n    from datetime import datetime, timedelta\n\n    raw = os.getenv(\"SESSION_MAX_AGE_DAYS\", \"30\")\n    try:\n        days = int(raw)\n    except (ValueError, TypeError):\n        days = 30\n\n    days = max(1, min(days, 3650))\n    cutoff = datetime.utcnow() - timedelta(days=days)\n    conn = None\n    deleted = 0\n\n    try:\n        conn = pymysql.connect(\n            host=os.getenv(\"DB_HOST\", \"localhost\"),\n            user=os.getenv(\"DB_USER\", \"app\"),\n            password=os.getenv(\"DB_PASSWORD\", \"\"),\n            database=os.getenv(\"DB_NAME\", \"appdb\")\n        )\n        with conn.cursor() as cur:\n            sql = \"DELETE FROM sessions WHERE expires_at < %s\"\n            deleted = cur.execute(sql, (cutoff,))\n        conn.commit()\n    except pymysql.MySQLError:\n        if conn:\n            conn.rollback()\n        raise\n    finally:\n        if conn:\n            conn.close()\n\n    return deleted",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Deletes database sessions whose expiration timestamps are older than the configured number of days.",
+  "sink": "cur.execute",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "mysql"
 }
+
 
 === 077
 {
