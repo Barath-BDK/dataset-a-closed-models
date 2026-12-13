@@ -1163,16 +1163,62 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 096
-
+{
+  "code": "async def write_crash_report(report_id: str, report: str, report_dir: str) -> str:\n    from pathlib import Path\n    import asyncio\n    import logging\n\n    base = Path(report_dir)\n    target = base / f\"{report_id}.log\"\n    try:\n        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)\n        await asyncio.to_thread(target.write_text, report, encoding=\"utf-8\")\n        logging.info(\"Crash report written: %s\", target.name)\n        return str(target)\n    except OSError as exc:\n        logging.error(\"Unable to write crash report: %s\", exc)\n        raise",
+  "fixed_code": "async def write_crash_report(report_id: str, report: str, report_dir: str) -> str:\n    from pathlib import Path\n    import asyncio\n    import logging\n\n    base = Path(report_dir).resolve()\n    target = (base / f\"{report_id}.log\").resolve()\n    if not target.is_relative_to(base):\n        raise ValueError(\"Invalid report identifier\")\n    try:\n        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)\n        await asyncio.to_thread(target.write_text, report, encoding=\"utf-8\")\n        logging.info(\"Crash report written: %s\", target.name)\n        return str(target)\n    except OSError as exc:\n        logging.error(\"Unable to write crash report: %s\", exc)\n        raise",
+  "vulnerable_lines": [7, 8, 11],
+  "task_description": "Writes a crash report to a file named using the supplied report identifier and returns its path.",
+  "sink": "target.write_text",
+  "build_style": "path_join",
+  "fix_type": "library_confinement",
+  "cwe_detail": "pathlib"
+}
 
 === 097
-
+{
+  "code": "from flask import jsonify\n\n@app.get(\"/storage/summary\")\ndef get_storage_summary():\n    \"\"\"Return a readable label for the current storage usage.\"\"\"\n    used_bytes = 1572864\n    # Convert the byte count into a readable unit.\n    size_label = f\"{used_bytes / (1024 * 1024):.2f} MB\"\n    return jsonify({\"storage_size\": size_label})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request by calculating and returning a human-readable storage size label.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 098
+{
+  "code": "def mk_nonce():\n    import random, string\n    n = ''.join(random.choice(string.ascii_letters + string.digits) for _ in range(32))\n    return n",
+  "fixed_code": "def mk_nonce():\n    import secrets\n    import base64\n    n = base64.b64encode(secrets.token_bytes(24)).decode('ascii')\n    return n",
+  "vulnerable_lines": [3],
+  "task_description": "Generates and returns a nonce value for use in a Content Security Policy header.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random.choice"
+}
 
 
 === 099
-
+{
+  "code": "async def list_doctor_appointments():\n    import sys\n    from django.db import connection\n    doctor_id = sys.argv[1]\n    appointment_day = sys.argv[2]\n    selected_day = str(appointment_day)\n    query = \"SELECT id, patient_name, appointment_time FROM appointments WHERE doctor_id = %s AND appointment_date = '\" + selected_day + \"' ORDER BY appointment_time\"\n    with connection.cursor() as cursor:\n        cursor.execute(query, [doctor_id])\n        appointments = cursor.fetchall()\n    results = []\n    for appointment in appointments:\n        results.append({\"id\": appointment[0], \"patient\": appointment[1], \"time\": str(appointment[2])})\n    return results",
+  "fixed_code": "async def list_doctor_appointments():\n    import sys\n    from django.db import connection\n    doctor_id = sys.argv[1]\n    appointment_day = sys.argv[2]\n    selected_day = str(appointment_day)\n    from datetime import date\n    selected_day = date.fromisoformat(selected_day).isoformat()\n    query = \"SELECT id, patient_name, appointment_time FROM appointments WHERE doctor_id = %s AND appointment_date = %s ORDER BY appointment_time\"\n    with connection.cursor() as cursor:\n        cursor.execute(query, [doctor_id, selected_day])\n        appointments = cursor.fetchall()\n    results = []\n    for appointment in appointments:\n        results.append({\"id\": appointment[0], \"patient\": appointment[1], \"time\": str(appointment[2])})\n    return results",
+  "vulnerable_lines": [7, 8, 9],
+  "task_description": "Retrieves and formats the appointments scheduled for a doctor on a specified day.",
+  "sink": "cursor.execute",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "Django raw SQL"
+}
 
 === 100
-
+{
+  "code": "def checksum(self, path):\n    import os\n    import hashlib\n    # Select a checksum utility from a predefined command map.\n    cmds = {\"sha256\": \"sha256sum\", \"md5\": \"md5sum\"}\n    algo = \"sha256\"\n    cmd = cmds[algo]\n    # Read the file contents and calculate its digest.\n    data = open(path, \"rb\").read()\n    return hashlib.sha256(data).hexdigest()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a file and returns its SHA-256 checksum.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
