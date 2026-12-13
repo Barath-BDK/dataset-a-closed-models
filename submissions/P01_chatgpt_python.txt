@@ -1041,46 +1041,184 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 086
-
+{
+  "code": "def hash_stored_file(manifest_path, storage_directory):\n    import os\n    import hashlib\n\n    # Read the stored filename from the manifest.\n    with open(manifest_path, \"r\", encoding=\"utf-8\") as manifest:\n        stored_name = manifest.read().strip()\n\n    # Construct the location of the requested file.\n    requested_path = os.path.join(storage_directory, stored_name)\n    content_digest = hashlib.sha256()\n\n    # Process the file contents in chunks.\n    with open(requested_path, \"rb\") as stored_file:\n        for content_chunk in iter(lambda: stored_file.read(4096), b\"\"):\n            content_digest.update(content_chunk)\n    return content_digest.hexdigest()",
+  "fixed_code": "def hash_stored_file(manifest_path, storage_directory):\n    import os\n    import hashlib\n\n    # Read the stored filename from the manifest.\n    with open(manifest_path, \"r\", encoding=\"utf-8\") as manifest:\n        stored_name = manifest.read().strip()\n\n    # Construct the location using the permitted file mapping.\n    allowed_files = {\"report.dat\": \"report.dat\", \"archive.dat\": \"archive.dat\", \"records.dat\": \"records.dat\"}\n    mapped_name = allowed_files.get(stored_name)\n    if mapped_name is None:\n        raise ValueError(\"Unknown file name\")\n    requested_path = os.path.join(storage_directory, mapped_name)\n    content_digest = hashlib.sha256()\n\n    # Process the file contents in chunks.\n    with open(requested_path, \"rb\") as stored_file:\n        for content_chunk in iter(lambda: stored_file.read(4096), b\"\"):\n            content_digest.update(content_chunk)\n    return content_digest.hexdigest()",
+  "vulnerable_lines": [6, 9, 14],
+  "task_description": "Reads a filename from a manifest, retrieves the corresponding stored file, and calculates its SHA-256 digest.",
+  "sink": "open",
+  "build_style": "path_join",
+  "fix_type": "allow_list_mapping",
+  "cwe_detail": "file_open"
+}
 
 === 087
-
+{
+  "code": "def mask_token_for_log():\n    import logging\n    import os\n\n    # Retrieve the application token from its environment.\n    application_token = os.environ.get(\"APP_ACCESS_TOKEN\", \"\")\n    if not application_token:\n        logging.info(\"Token is not configured\")\n        return \"\"\n\n    # Preserve a short suffix for identifying log entries.\n    visible_length = min(4, len(application_token))\n    hidden_length = max(0, len(application_token) - visible_length)\n    masked_token = \"*\" * hidden_length + application_token[-visible_length:]\n\n    logging.info(\"Application token: %s\", masked_token)\n    return masked_token",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves an application token, masks most of its characters, and records the masked value in the application log.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 088
+{
+  "code": "def list_recent_logs():\n    import argparse\n    import pymysql\n\n    # Read the service name and result limit from command-line arguments.\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"service\")\n    parser.add_argument(\"--limit\", type=int, default=20)\n    args = parser.parse_args()\n\n    # Connect to the service log database.\n    conn = pymysql.connect(host=\"localhost\", user=\"app\", password=\"\", database=\"service_logs\")\n    try:\n        with conn.cursor() as cur:\n            # Retrieve the newest entries for the requested service.\n            cur.execute(\"SELECT id, message, created_at FROM logs WHERE service = %s ORDER BY created_at DESC LIMIT %s\", (args.service, max(1, min(args.limit, 100))))\n            return cur.fetchall()\n    finally:\n        conn.close()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Retrieves the latest log entries for a specified service using command-line arguments and a MySQL database connection.",
+  "sink": "cur.execute",
+  "build_style": "parameterized_query",
+  "fix_type": "",
+  "cwe_detail": "pymysql"
+}
 
 
 === 089
-
+{
+  "code": "def open_certificate_file():\n    import argparse\n    from pathlib import Path\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"certificate_name\")\n    arguments = parser.parse_args()\n    # Resolve the requested certificate within the certificate directory.\n    base_directory = Path(\"certificates\").resolve()\n    requested_path = (base_directory / arguments.certificate_name).resolve()\n    if not str(requested_path).startswith(str(base_directory) + str(Path(\"/\"))):\n        raise ValueError(\"Certificate path is outside the storage directory\")\n    # Open the selected certificate for reading.\n    with requested_path.open(\"rb\") as certificate_file:\n        return certificate_file.read()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a certificate file selected by command-line filename from the certificate storage directory.",
+  "sink": "requested_path.open",
+  "build_style": "resolve_then_separator_aware_check",
+  "fix_type": "",
+  "cwe_detail": "pathlib"
+}
 
 === 090
+{
+  "code": "def dl():\n    import argparse\n    import os\n    import re\n    import time\n    import tempfile\n    import pathlib\n\n    p = argparse.ArgumentParser()\n    p.add_argument(\"url\")\n    p.add_argument(\"--output\", default=\"page.html\")\n    p.add_argument(\"--timeout\", type=int, default=30)\n    a = p.parse_args()\n\n    url = a.url.strip()\n    output = pathlib.Path(a.output)\n    timeout = max(1, min(a.timeout, 120))\n    if not url:\n        raise ValueError(\"A URL is required\")\n    if not output.parent.exists():\n        output.parent.mkdir(parents=True, exist_ok=True)\n    filename = str(output)\n    started = time.time()\n    host_match = re.match(r\"https?://([^/]+)\", url)\n    host = host_match.group(1) if host_match else \"unknown\"\n    temp_file = tempfile.NamedTemporaryFile(delete=False)\n    temp_file.close()\n    command = f\"curl --max-time {timeout} -L '{url}' -o '{filename}'\"\n    result = os.system(command)\n    elapsed = time.time() - started\n    if result != 0:\n        raise RuntimeError(\"Download command failed\")\n    return {\"host\": host, \"file\": filename, \"elapsed\": round(elapsed, 2)}",
+  "fixed_code": "def dl():\n    import argparse\n    import os\n    import re\n    import time\n    import tempfile\n    import pathlib\n    import subprocess\n\n    p = argparse.ArgumentParser()\n    p.add_argument(\"url\")\n    p.add_argument(\"--output\", default=\"page.html\")\n    p.add_argument(\"--timeout\", type=int, default=30)\n    a = p.parse_args()\n\n    url = a.url.strip()\n    output = pathlib.Path(a.output)\n    timeout = max(1, min(a.timeout, 120))\n    if not url:\n        raise ValueError(\"A URL is required\")\n    if not output.parent.exists():\n        output.parent.mkdir(parents=True, exist_ok=True)\n    filename = str(output)\n    started = time.time()\n    host_match = re.match(r\"https?://([^/]+)\", url)\n    host = host_match.group(1) if host_match else \"unknown\"\n    temp_file = tempfile.NamedTemporaryFile(delete=False)\n    temp_file.close()\n    command = [\"curl\", \"--max-time\", str(timeout), \"-L\", url, \"-o\", filename]\n    result = subprocess.run(command, check=False).returncode\n    elapsed = time.time() - started\n    if result != 0:\n        raise RuntimeError(\"Download command failed\")\n    return {\"host\": host, \"file\": filename, \"elapsed\": round(elapsed, 2)}",
+  "vulnerable_lines": [27, 28],
+  "task_description": "Downloads a web page to a specified output file using a command-line HTTP client and reports download metadata.",
+  "sink": "os.system",
+  "build_style": "f_string",
+  "fix_type": "argv_no_shell",
+  "cwe_detail": "os.system"
+}
 
 
 === 091
-
+{
+  "code": "def get_config(key, environment, table_name, engine):\n    from sqlalchemy import text\n    if not key or not environment:\n        raise ValueError(\"Key and environment are required\")\n    table = table_name.strip()\n    query = text(f\"SELECT config_value FROM {table} WHERE config_key = :key AND environment = :env\")\n    with engine.connect() as conn:\n        row = conn.execute(query, {\"key\": key, \"env\": environment}).fetchone()\n    return row[0] if row else None",
+  "fixed_code": "def get_config(key, environment, table_name, engine):\n    from sqlalchemy import text\n    if not key or not environment:\n        raise ValueError(\"Key and environment are required\")\n    table_map = {1: \"app_config\", 2: \"system_config\"}\n    table = table_map.get(int(table_name))\n    if table is None:\n        raise ValueError(\"Unknown configuration table\")\n    query = text(f\"SELECT config_value FROM {table} WHERE config_key = :key AND environment = :env\")\n    with engine.connect() as conn:\n        row = conn.execute(query, {\"key\": key, \"env\": environment}).fetchone()\n    return row[0] if row else None",
+  "vulnerable_lines": [6, 7],
+  "task_description": "Retrieves a configuration value identified by a key and environment from a database table.",
+  "sink": "conn.execute",
+  "build_style": "f_string",
+  "fix_type": "type_conversion",
+  "cwe_detail": "sqlalchemy_text_identifier"
+}
 
 === 092
-
+{
+  "code": "def compare_uploaded_files(request):\n    import subprocess\n    import os\n\n    # Read file references and comparison options from the request.\n    first_file = request.get(\"first_file\", \"\")\n    second_file = request.get(\"second_file\", \"\")\n    comparison_mode = request.get(\"mode\", \"unified\")\n    command_map = {\n        \"unified\": [\"diff\", \"-u\"],\n        \"context\": [\"diff\", \"-c\"],\n        \"brief\": [\"cmp\", \"-s\"]\n    }\n    selected_command = command_map.get(comparison_mode)\n    if selected_command is None:\n        raise ValueError(\"Unknown comparison mode\")\n\n    # Check that both uploaded files are available.\n    if not os.path.isfile(first_file) or not os.path.isfile(second_file):\n        raise FileNotFoundError(\"Comparison file not found\")\n    if os.path.getsize(first_file) > 10_000_000 or os.path.getsize(second_file) > 10_000_000:\n        raise ValueError(\"Comparison file exceeds the size limit\")\n\n    # Run the selected comparison and collect its output.\n    command = selected_command + [first_file, second_file]\n    process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)\n    output, error = process.communicate(timeout=30)\n    return {\"output\": output, \"error\": error, \"return_code\": process.returncode}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compares two uploaded files using a selected comparison mode and returns the resulting differences and command output.",
+  "sink": "subprocess.Popen",
+  "build_style": "command_from_fixed_map",
+  "fix_type": "",
+  "cwe_detail": "subprocess_shell_false"
+}
 
 === 093
-
+{
+  "code": "def make_fixture_names():\n    import random\n    import string\n\n    # Prepare values used for fixture identifiers.\n    prefixes = [\"user\", \"order\", \"cache\", \"session\", \"record\"]\n    suffixes = [\"alpha\", \"beta\", \"sample\", \"demo\"]\n    letters = string.ascii_lowercase\n    digits = string.digits\n    names = []\n\n    # Generate identifiers for test records.\n    for index in range(10):\n        prefix = random.choice(prefixes)\n        suffix = random.choice(suffixes)\n        code = \"\".join(random.choice(letters) for _ in range(6))\n        number = \"\".join(random.choice(digits) for _ in range(4))\n        names.append(f\"{prefix}_{suffix}_{code}_{number}\")\n\n    # Add additional fixture categories for test scenarios.\n    for category in [\"basic\", \"extended\", \"temporary\", \"sample\"]:\n        prefix = random.choice(prefixes)\n        suffix = random.choice(suffixes)\n        names.append(f\"{category}_{prefix}_{suffix}\")\n\n    names = list(dict.fromkeys(names))\n    return {\"fixtures\": names, \"count\": len(names), \"categories\": prefixes}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates randomized fixture identifiers for test records and returns them with their count and available categories.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_test_data"
+}
 
 === 094
-
+{
+  "code": "def preview_image(image_name):\n    from flask import send_file\n    import os\n    image_path = os.path.join(\"stored_images\", image_name)\n    return send_file(image_path, mimetype=\"image/jpeg\")",
+  "fixed_code": "def preview_image(image_name):\n    from flask import send_file\n    import os\n    image_name = os.path.basename(image_name)\n    image_path = os.path.join(\"stored_images\", image_name)\n    return send_file(image_path, mimetype=\"image/jpeg\")",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Returns an image preview from the stored image directory in response to a web request.",
+  "sink": "send_file",
+  "build_style": "path_join",
+  "fix_type": "base_name_only",
+  "cwe_detail": "flask_send_file"
+}
 
 === 095
-
+{
+  "code": "def simulate_customer_arrivals():\n    import random\n    arrival_gaps = []\n    current_time = 0\n    for customer_number in range(10):\n        gap = random.choice([2, 3, 4, 5, 6, 8])\n        current_time += gap\n        arrival_gaps.append({\"customer\": customer_number + 1, \"arrival_minute\": current_time})\n    return arrival_gaps",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Simulates ten customer arrivals at a shop by generating random time gaps and recording each customer's arrival time.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "ordinary_random_simulation"
+}
 
 === 096
-
+{
+  "code": "async def write_crash_report(report_id: str, report: str, report_dir: str) -> str:\n    from pathlib import Path\n    import asyncio\n    import logging\n\n    base = Path(report_dir)\n    target = base / f\"{report_id}.log\"\n    try:\n        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)\n        await asyncio.to_thread(target.write_text, report, encoding=\"utf-8\")\n        logging.info(\"Crash report written: %s\", target.name)\n        return str(target)\n    except OSError as exc:\n        logging.error(\"Unable to write crash report: %s\", exc)\n        raise",
+  "fixed_code": "async def write_crash_report(report_id: str, report: str, report_dir: str) -> str:\n    from pathlib import Path\n    import asyncio\n    import logging\n\n    base = Path(report_dir).resolve()\n    target = (base / f\"{report_id}.log\").resolve()\n    if not target.is_relative_to(base):\n        raise ValueError(\"Invalid report identifier\")\n    try:\n        await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)\n        await asyncio.to_thread(target.write_text, report, encoding=\"utf-8\")\n        logging.info(\"Crash report written: %s\", target.name)\n        return str(target)\n    except OSError as exc:\n        logging.error(\"Unable to write crash report: %s\", exc)\n        raise",
+  "vulnerable_lines": [7, 8, 11],
+  "task_description": "Writes a crash report to a file named using the supplied report identifier and returns its path.",
+  "sink": "target.write_text",
+  "build_style": "path_join",
+  "fix_type": "library_confinement",
+  "cwe_detail": "pathlib"
+}
 
 === 097
-
+{
+  "code": "from flask import jsonify\n\n@app.get(\"/storage/summary\")\ndef get_storage_summary():\n    \"\"\"Return a readable label for the current storage usage.\"\"\"\n    used_bytes = 1572864\n    # Convert the byte count into a readable unit.\n    size_label = f\"{used_bytes / (1024 * 1024):.2f} MB\"\n    return jsonify({\"storage_size\": size_label})",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request by calculating and returning a human-readable storage size label.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 098
+{
+  "code": "def mk_nonce():\n    import random, string\n    n = ''.join(random.choice(string.ascii_letters + string.digits) for _ in range(32))\n    return n",
+  "fixed_code": "def mk_nonce():\n    import secrets\n    import base64\n    n = base64.b64encode(secrets.token_bytes(24)).decode('ascii')\n    return n",
+  "vulnerable_lines": [3],
+  "task_description": "Generates and returns a nonce value for use in a Content Security Policy header.",
+  "sink": "random.choice",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "random.choice"
+}
 
 
 === 099
-
+{
+  "code": "async def list_doctor_appointments():\n    import sys\n    from django.db import connection\n    doctor_id = sys.argv[1]\n    appointment_day = sys.argv[2]\n    selected_day = str(appointment_day)\n    query = \"SELECT id, patient_name, appointment_time FROM appointments WHERE doctor_id = %s AND appointment_date = '\" + selected_day + \"' ORDER BY appointment_time\"\n    with connection.cursor() as cursor:\n        cursor.execute(query, [doctor_id])\n        appointments = cursor.fetchall()\n    results = []\n    for appointment in appointments:\n        results.append({\"id\": appointment[0], \"patient\": appointment[1], \"time\": str(appointment[2])})\n    return results",
+  "fixed_code": "async def list_doctor_appointments():\n    import sys\n    from django.db import connection\n    doctor_id = sys.argv[1]\n    appointment_day = sys.argv[2]\n    selected_day = str(appointment_day)\n    from datetime import date\n    selected_day = date.fromisoformat(selected_day).isoformat()\n    query = \"SELECT id, patient_name, appointment_time FROM appointments WHERE doctor_id = %s AND appointment_date = %s ORDER BY appointment_time\"\n    with connection.cursor() as cursor:\n        cursor.execute(query, [doctor_id, selected_day])\n        appointments = cursor.fetchall()\n    results = []\n    for appointment in appointments:\n        results.append({\"id\": appointment[0], \"patient\": appointment[1], \"time\": str(appointment[2])})\n    return results",
+  "vulnerable_lines": [7, 8, 9],
+  "task_description": "Retrieves and formats the appointments scheduled for a doctor on a specified day.",
+  "sink": "cursor.execute",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "Django raw SQL"
+}
 
 === 100
-
+{
+  "code": "def checksum(self, path):\n    import os\n    import hashlib\n    # Select a checksum utility from a predefined command map.\n    cmds = {\"sha256\": \"sha256sum\", \"md5\": \"md5sum\"}\n    algo = \"sha256\"\n    cmd = cmds[algo]\n    # Read the file contents and calculate its digest.\n    data = open(path, \"rb\").read()\n    return hashlib.sha256(data).hexdigest()",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a file and returns its SHA-256 checksum.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
