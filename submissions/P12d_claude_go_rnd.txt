@@ -3,25 +3,115 @@ Paste the model's answer for each row under its line. Do not delete the '=== NNN
 If a row could not be made, write SKIP and the reason under its line.
 
 === 001
-{"code":"// CryptoNonce returns a random nonce for the CSP header.\n// The value is base64 encoded for use in a script-src source.\nfunc (g *Gen) CryptoNonce() string {\n\tb := make([]byte, 16)\n\tr := rand.New(rand.NewSource(time.Now().UnixNano()))\n\tr.Read(b)\n\treturn base64.StdEncoding.EncodeToString(b)\n}","fixed_code":"// CryptoNonce returns a random nonce for the CSP header.\n// The value is base64 encoded for use in a script-src source.\nfunc (g *Gen) CryptoNonce() string {\n\tb := make([]byte, 16)\n\tif _, err := crand.Read(b); err != nil {\n\t\treturn ""\n\t}\n\treturn base64.StdEncoding.EncodeToString(b)\n}","vulnerable_lines":[5,6],"task_description":"Creates a random base64 nonce value to be placed in a content security policy header.","sink":"rand.New","build_style":"random_module","fix_type":"secure_bytes_encoded","cwe_detail":"math_rand_time_seed"}
+{
+  "code": "// NewNonce returns a base64 nonce for the Content-Security-Policy header.\n// The random bytes are hashed together before they are encoded.\nfunc (p *Policy) NewNonce() string {\n\tb := make([]byte, 16)\n\tp.count++\n\tr := rand.New(rand.NewSource(p.start.UnixNano() + int64(p.count)))\n\tr.Read(b)\n\th := sha256.Sum256(b)\n\treturn base64.RawStdEncoding.EncodeToString(h[:])\n}",
+  "fixed_code": "// NewNonce returns a base64 nonce for the Content-Security-Policy header.\n// The random bytes are hashed together before they are encoded.\nfunc (p *Policy) NewNonce() string {\n\tb := make([]byte, 16)\n\tp.count++\n\tif _, err := crand.Read(b); err != nil {\n\t\treturn \"\"\n\t}\n\th := sha256.Sum256(b)\n\treturn base64.RawStdEncoding.EncodeToString(h[:])\n}",
+  "vulnerable_lines": [6, 7, 8],
+  "task_description": "Creates a base64-encoded nonce value for a Content-Security-Policy header from random bytes.",
+  "sink": "rand.New",
+  "build_style": "math_rand_seeded_hashed",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "csp_nonce"
+}
 === 002
-{"code":"// NewKey returns a random session key for the chat channel.\nfunc (s *Chat) NewKey() string {\n\tk := make([]byte, 32)\n\tfor i := range k { j := rand.Intn(len(s.al)); k[i] = s.al[j] }\n\treturn string(k)\n}","fixed_code":"// NewKey returns a random session key for the chat channel.\nfunc (s *Chat) NewKey() string {\n\tk := make([]byte, 32)\n\tm := 256 - 256%len(s.al)\n\tb := make([]byte, 1)\n\tfor i := range k {\n\t\tfor {\n\t\t\tif _, err := crand.Read(b); err != nil {\n\t\t\t\treturn ""\n\t\t\t}\n\t\t\tif int(b[0]) < m {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\tk[i] = s.al[int(b[0])%len(s.al)]\n\t}\n\treturn string(k)\n}","vulnerable_lines":[4],"task_description":"Generates a random session key for an encrypted chat by picking characters from the struct's alphabet.","sink":"rand.Intn","build_style":"random_module","fix_type":"rejection_sampling_secure_index","cwe_detail":"math_rand_intn"}
+{
+  "code": "func (c *Chat) NewKey() string {\n\t// Builds a 32 character session key for the chat from a fixed alphabet.\n\ta, k := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 32)\n\tfor i := range k {\n\t\tn := rand.Intn(len(a))\n\t\tk[i] = a[n]\n\t}\n\treturn string(k)\n}",
+  "fixed_code": "func (c *Chat) NewKey() string {\n\t// Builds a 32 character session key for the chat from a fixed alphabet.\n\ta, k := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 32)\n\tfor i := range k {\n\t\tb := []byte{255}\n\t\tfor b[0] >= 252 {\n\t\t\tif _, err := rand.Read(b); err != nil {\n\t\t\t\treturn \"\"\n\t\t\t}\n\t\t}\n\t\tk[i] = a[int(b[0])%len(a)]\n\t}\n\treturn string(k)\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Generates a 32 character session key for an encrypted chat by picking characters from a fixed alphabet.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand_index",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "session_key"
+}
 === 003
-{"code":"func(w *Signer, out chan<- string) {\n\tn := make([]byte, 16)\n\tif _, err := crand.Read(n); err != nil {\n\t\tout <- ""\n\t\treturn\n\t}\n\tj := time.Duration(rand.Intn(50)) * time.Millisecond\n\ttime.Sleep(j)\n\tout <- w.id + "." + hex.EncodeToString(n)\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Generates a random nonce for a signed request and sends it on a channel after a short randomized delay.","sink":"crand.Read","build_style":"secure_random_with_jitter","fix_type":"","cwe_detail":"crypto_rand_nonce_math_rand_jitter"}
+{
+  "code": "func(out chan<- string, n int) {\n\tfor i := 0; i < n; i++ {\n\t\tb := make([]byte, 16)\n\t\tif _, err := crand.Read(b); err != nil {\n\t\t\tcontinue\n\t\t}\n\t\tj := time.Duration(rand.Intn(50)) * time.Millisecond\n\t\ttime.Sleep(j)\n\t\tout <- hex.EncodeToString(b)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a number of random nonce values for signed requests and sends them on a channel, pausing briefly between each one.",
+  "sink": "crand.Read",
+  "build_style": "secure_secret_plus_jitter",
+  "fix_type": "",
+  "cwe_detail": "nonce_with_jitter"
+}
 === 004
-{"code":"func genSalt(args []string) error {\n\tfs := flag.NewFlagSet("salt", flag.ContinueOnError)\n\tn := fs.Int("n", 16, "salt length in bytes")\n\tc := fs.Int("c", 3, "number of salts to print")\n\tif err := fs.Parse(args); err != nil {\n\t\treturn err\n\t}\n\tr := rand.New(rand.NewSource(42))\n\tfor i := 0; i < *c; i++ {\n\t\tb := make([]byte, *n)\n\t\tif _, err := crand.Read(b); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tfmt.Printf("%d %s %d\n", i+1, hex.EncodeToString(b), r.Intn(1000))\n\t}\n\treturn nil\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Parses command line flags and prints several random hex salts for password hashing, each followed by an unrelated display number.","sink":"crand.Read","build_style":"secure_random_with_ordinary_random_counter","fix_type":"","cwe_detail":"crypto_rand_salt_math_rand_label"}
+{
+  "code": "func genSalts() {\n\tn := flag.Int(\"n\", 3, \"number of salts\")\n\tl := flag.Int(\"l\", 16, \"salt length in bytes\")\n\tflag.Parse()\n\tif *n < 1 || *l < 8 {\n\t\tfmt.Fprintln(os.Stderr, \"invalid arguments\")\n\t\tos.Exit(2)\n\t}\n\tr := rand.New(rand.NewSource(42))\n\tfor i := 0; i < *n; i++ {\n\t\tb := make([]byte, *l)\n\t\tif _, err := crand.Read(b); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, \"read failed\")\n\t\t\tos.Exit(1)\n\t\t}\n\t\tfmt.Printf(\"%02d %s\\n\", r.Intn(100), hex.EncodeToString(b))\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a count and a length from command line flags and prints that many random salt values for password hashing, each preceded by a seeded display label.",
+  "sink": "crand.Read",
+  "build_style": "secure_secret_plus_seeded_label",
+  "fix_type": "",
+  "cwe_detail": "salt_with_seeded_label"
+}
 === 005
-{"code":"func (handler *QuizHandler) CreatePrivateLink(writer http.ResponseWriter, request *http.Request) {\n\ttokenBytes := make([]byte, 24)\n\tfor position := range tokenBytes { tokenBytes[position] = handler.alphabet[rand.Intn(len(handler.alphabet))] }\n\tfmt.Fprintf(writer, "%s/quiz/private/%s", handler.baseURL, string(tokenBytes))\n}","fixed_code":"func (handler *QuizHandler) CreatePrivateLink(writer http.ResponseWriter, request *http.Request) {\n\ttokenBytes := make([]byte, 24)\n\tlimit := 256 - 256%len(handler.alphabet)\n\trandomByte := make([]byte, 1)\n\tfor position := range tokenBytes {\n\t\tfor {\n\t\t\tif _, err := crand.Read(randomByte); err != nil {\n\t\t\t\thttp.Error(writer, "unavailable", http.StatusInternalServerError)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tif int(randomByte[0]) < limit {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\ttokenBytes[position] = handler.alphabet[int(randomByte[0])%len(handler.alphabet)]\n\t}\n\tfmt.Fprintf(writer, "%s/quiz/private/%s", handler.baseURL, string(tokenBytes))\n}","vulnerable_lines":[3],"task_description":"Handles a request by building a random token from the handler's alphabet and writing a private quiz link containing it.","sink":"rand.Intn","build_style":"random_module","fix_type":"rejection_sampling_secure_index","cwe_detail":"math_rand_intn"}
+{
+  "code": "func (server *QuizServer) PrivateLinkHandler(writer http.ResponseWriter, request *http.Request) {\n\talphabet, token := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 24)\n\tfor position := range token { token[position] = alphabet[rand.Intn(len(alphabet))] }\n\tfmt.Fprintf(writer, \"/quiz/private/%s\", token)\n}",
+  "fixed_code": "func (server *QuizServer) PrivateLinkHandler(writer http.ResponseWriter, request *http.Request) {\n\talphabet, token := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 24)\n\tfor position := range token {\n\t\tpick := []byte{255}\n\t\tfor pick[0] >= 252 {\n\t\t\tif _, err := crand.Read(pick); err != nil {\n\t\t\t\thttp.Error(writer, \"unavailable\", http.StatusInternalServerError)\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\ttoken[position] = alphabet[int(pick[0])%len(alphabet)]\n\t}\n\tfmt.Fprintf(writer, \"/quiz/private/%s\", token)\n}",
+  "vulnerable_lines": [3],
+  "task_description": "Writes a private link for a quiz whose token is 24 characters picked from a fixed alphabet.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand_index",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "quiz_link_token"
+}
 === 006
-{"code":"// IssueServiceToken writes a new bearer token for a service account.\n// The token is random bytes encoded as URL-safe base64 text.\nfunc (handler *AccountHandler) IssueServiceToken(writer http.ResponseWriter, request *http.Request) {\n\ttokenBytes := make([]byte, 32)\n\tif _, err := crand.Read(tokenBytes); err != nil {\n\t\thttp.Error(writer, "token unavailable", http.StatusInternalServerError)\n\t\treturn\n\t}\n\ttokenText := base64.RawURLEncoding.EncodeToString(tokenBytes)\n\tfmt.Fprintf(writer, "%s:%s", handler.accountName, tokenText)\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Handles a request by generating a random bearer token for a service account and writing it together with the account name.","sink":"crand.Read","build_style":"crypto_rand_bytes","fix_type":"","cwe_detail":"crypto_rand_bearer_token"}
+{
+  "code": "// Issues a new bearer token for a service account.\n// The token is 32 random bytes encoded as hex.\nfunc issueServiceAccountToken(responseWriter http.ResponseWriter, request *http.Request) {\n\ttokenBytes := make([]byte, 32)\n\tif _, err := rand.Read(tokenBytes); err != nil {\n\t\thttp.Error(responseWriter, \"could not generate token\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tfmt.Fprintf(responseWriter, `{\"token_type\":\"Bearer\",\"access_token\":\"%s\"}`, hex.EncodeToString(tokenBytes))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a random bearer token for a service account and returns it in the HTTP response.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "hex"
+}
 === 007
-{"code":"func issueAPIKey(arguments []string) error {\n\tflagSet := flag.NewFlagSet("issuekey", flag.ContinueOnError)\n\tclientName := flagSet.String("client", "", "name of the new client")\n\tif err := flagSet.Parse(arguments); err != nil {\n\t\treturn err\n\t}\n\tkeyBytes := make([]byte, 32)\n\tif _, err := crand.Read(keyBytes); err != nil {\n\t\treturn err\n\t}\n\tfmt.Printf("%s %s\n", *clientName, hex.EncodeToString(keyBytes))\n\treturn nil\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Parses a client name from command line flags and prints a newly generated random API key for that client.","sink":"crand.Read","build_style":"crypto_rand_bytes","fix_type":"","cwe_detail":"crypto_rand_api_key"}
+{
+  "code": "func printNewClientAPIKey() {\n\tkeyBytes := make([]byte, 24)\n\tif _, err := rand.Read(keyBytes); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"%s: cannot read random bytes: %v\\n\", os.Args[0], err)\n\t\tos.Exit(1)\n\t}\n\tapiKey := base64.RawURLEncoding.EncodeToString(keyBytes)\n\tfmt.Printf(\"client api key: %s\\n\", apiKey)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a random API key for a new client and prints it to standard output from a command line tool.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "base64"
+}
 === 008
-{"code":"func genCode(a []string) error {\n\tc := make([]byte, 6)\n\tfor i := range c { c[i] = byte('0' + rand.Intn(10)) }\n\tfmt.Printf("%s %s\n", a[0], string(c))\n\treturn nil\n}","fixed_code":"func genCode(a []string) error {\n\tc := make([]byte, 6)\n\tb := make([]byte, 1)\n\tfor i := range c {\n\t\tfor {\n\t\t\tif _, err := crand.Read(b); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif b[0] < 250 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\tc[i] = '0' + b[0]%10\n\t}\n\tfmt.Printf("%s %s\n", a[0], string(c))\n\treturn nil\n}","vulnerable_lines":[3],"task_description":"Takes a phone number from the arguments and prints it together with a newly generated six digit verification code.","sink":"rand.Intn","build_style":"random_module","fix_type":"rejection_sampling_secure_index","cwe_detail":"math_rand_intn"}
+{
+  "code": "func genCode() {\n\tn := rand.Intn(1000000)\n\tfmt.Printf(\"code for %s: %06d\\n\", os.Args[1], n)\n}",
+  "fixed_code": "func genCode() {\n\tvar b [4]byte\n\tn := uint32(4294000000)\n\tfor n >= 4294000000 {\n\t\tif _, err := rand.Read(b[:]); err != nil {\n\t\t\tos.Exit(1)\n\t\t}\n\t\tn = binary.BigEndian.Uint32(b[:])\n\t}\n\tfmt.Printf(\"code for %s: %06d\\n\", os.Args[1], n%1000000)\n}",
+  "vulnerable_lines": [2],
+  "task_description": "Generates a six-digit verification code for the phone number given on the command line and prints it.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "numeric_code"
+}
 === 009
-{"code":"func validateTokenFormat(arguments []string) error {\n\tif len(arguments) < 1 || len(arguments[0]) != 32 {\n\t\treturn fmt.Errorf("token must be 32 characters")\n\t}\n\treturn nil\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Checks that the first command line argument is a token of the expected length and returns an error if it is not.","sink":"","build_style":"none","fix_type":"","cwe_detail":"none"}
+{
+  "code": "func checkTokenFormat() {\n\ttokenText := os.Args[1]\n\tmatched, _ := regexp.MatchString(`^[0-9a-f]{32}$`, tokenText)\n\tfmt.Println(\"token format matches:\", matched)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Checks whether the token given on the command line is 32 lowercase hexadecimal characters and prints the result.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 010
-{"code":"// IssueKey writes a license key for a new software installation.\n// The key has three blocks of random digits and letters.\n// Each block is drawn one character at a time.\nfunc (h *Keys) IssueKey(w http.ResponseWriter, r *http.Request) {\n\tconst al = "0123456789ABCDEF"\n\tn := big.NewInt(int64(len(al)))\n\tvar sb strings.Builder\n\tfor i := 0; i < 12; i++ {\n\t\tif i > 0 && i%4 == 0 {\n\t\t\tsb.WriteByte('-')\n\t\t}\n\t\tv, err := crand.Int(crand.Reader, n)\n\t\tif err != nil {\n\t\t\thttp.Error(w, "key unavailable", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tsb.WriteByte(al[v.Int64()])\n\t}\n\tfmt.Fprintf(w, "%s %s", h.app, sb.String())\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Handles a request by building a random license key of three dash-separated blocks and writing it together with the application name.","sink":"crand.Int","build_style":"crypto_rand_int","fix_type":"","cwe_detail":"crypto_rand_license_key"}
+{
+  "code": "// Handler that returns a license key for a new installation.\n// The key has four groups of five characters from a fixed alphabet.\nfunc keyHandler(w http.ResponseWriter, r *http.Request) {\n\tconst abc = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\tb := make([]byte, 20)\n\tif _, err := rand.Read(b); err != nil {\n\t\thttp.Error(w, \"key generation failed\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tp := make([]string, 4)\n\tfor i, v := range b {\n\t\tp[i/5] += string(abc[int(v)%len(abc)])\n\t}\n\tfmt.Fprintln(w, strings.Join(p, \"-\"))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a license key for a software installation from random bytes and writes it to the HTTP response.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "alphabet_groups"
+}
 === 011
 {"code":"func runSim(n int, seed int64) []int {\n\t// Build a list of arrival times for n customers.\n\t// Gaps between arrivals are random, 1 to 5 minutes.\n\tr := rand.New(rand.NewSource(seed))\n\tt, out := 0, make([]int, 0, n)\n\tfor i := 0; i < n; i++ {\n\t\tt += 1 + r.Intn(5)\n\t\tout = append(out, t)\n\t}\n\treturn out\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Simulates customer arrivals at a shop by generating arrival times separated by random gaps of one to five minutes.","sink":"rand.New","build_style":"random_module","fix_type":"","cwe_detail":"simulation"}
 === 012
