@@ -3,76 +3,277 @@ Paste the model's answer for each row under its line. Do not delete the '=== NNN
 If a row could not be made, write SKIP and the reason under its line.
 
 === 001
-
-
+{
+  "code": "// NewNonce returns a base64 nonce for the Content-Security-Policy header.\n// The random bytes are hashed together before they are encoded.\nfunc (p *Policy) NewNonce() string {\n\tb := make([]byte, 16)\n\tp.count++\n\tr := rand.New(rand.NewSource(p.start.UnixNano() + int64(p.count)))\n\tr.Read(b)\n\th := sha256.Sum256(b)\n\treturn base64.RawStdEncoding.EncodeToString(h[:])\n}",
+  "fixed_code": "// NewNonce returns a base64 nonce for the Content-Security-Policy header.\n// The random bytes are hashed together before they are encoded.\nfunc (p *Policy) NewNonce() string {\n\tb := make([]byte, 16)\n\tp.count++\n\tif _, err := crand.Read(b); err != nil {\n\t\treturn \"\"\n\t}\n\th := sha256.Sum256(b)\n\treturn base64.RawStdEncoding.EncodeToString(h[:])\n}",
+  "vulnerable_lines": [6, 7, 8],
+  "task_description": "Creates a base64-encoded nonce value for a Content-Security-Policy header from random bytes.",
+  "sink": "rand.New",
+  "build_style": "math_rand_seeded_hashed",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "csp_nonce"
+}
 === 002
-
-
+{
+  "code": "func (c *Chat) NewKey() string {\n\t// Builds a 32 character session key for the chat from a fixed alphabet.\n\ta, k := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 32)\n\tfor i := range k {\n\t\tn := rand.Intn(len(a))\n\t\tk[i] = a[n]\n\t}\n\treturn string(k)\n}",
+  "fixed_code": "func (c *Chat) NewKey() string {\n\t// Builds a 32 character session key for the chat from a fixed alphabet.\n\ta, k := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 32)\n\tfor i := range k {\n\t\tb := []byte{255}\n\t\tfor b[0] >= 252 {\n\t\t\tif _, err := rand.Read(b); err != nil {\n\t\t\t\treturn \"\"\n\t\t\t}\n\t\t}\n\t\tk[i] = a[int(b[0])%len(a)]\n\t}\n\treturn string(k)\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Generates a 32 character session key for an encrypted chat by picking characters from a fixed alphabet.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand_index",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "session_key"
+}
 === 003
-
-
+{
+  "code": "func(out chan<- string, n int) {\n\tfor i := 0; i < n; i++ {\n\t\tb := make([]byte, 16)\n\t\tif _, err := crand.Read(b); err != nil {\n\t\t\tcontinue\n\t\t}\n\t\tj := time.Duration(rand.Intn(50)) * time.Millisecond\n\t\ttime.Sleep(j)\n\t\tout <- hex.EncodeToString(b)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a number of random nonce values for signed requests and sends them on a channel, pausing briefly between each one.",
+  "sink": "crand.Read",
+  "build_style": "secure_secret_plus_jitter",
+  "fix_type": "",
+  "cwe_detail": "nonce_with_jitter"
+}
 === 004
-
-
+{
+  "code": "func genSalts() {\n\tn := flag.Int(\"n\", 3, \"number of salts\")\n\tl := flag.Int(\"l\", 16, \"salt length in bytes\")\n\tflag.Parse()\n\tif *n < 1 || *l < 8 {\n\t\tfmt.Fprintln(os.Stderr, \"invalid arguments\")\n\t\tos.Exit(2)\n\t}\n\tr := rand.New(rand.NewSource(42))\n\tfor i := 0; i < *n; i++ {\n\t\tb := make([]byte, *l)\n\t\tif _, err := crand.Read(b); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, \"read failed\")\n\t\t\tos.Exit(1)\n\t\t}\n\t\tfmt.Printf(\"%02d %s\\n\", r.Intn(100), hex.EncodeToString(b))\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a count and a length from command line flags and prints that many random salt values for password hashing, each preceded by a seeded display label.",
+  "sink": "crand.Read",
+  "build_style": "secure_secret_plus_seeded_label",
+  "fix_type": "",
+  "cwe_detail": "salt_with_seeded_label"
+}
 === 005
-
-
+{
+  "code": "func (server *QuizServer) PrivateLinkHandler(writer http.ResponseWriter, request *http.Request) {\n\talphabet, token := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 24)\n\tfor position := range token { token[position] = alphabet[rand.Intn(len(alphabet))] }\n\tfmt.Fprintf(writer, \"/quiz/private/%s\", token)\n}",
+  "fixed_code": "func (server *QuizServer) PrivateLinkHandler(writer http.ResponseWriter, request *http.Request) {\n\talphabet, token := \"abcdefghijklmnopqrstuvwxyz0123456789\", make([]byte, 24)\n\tfor position := range token {\n\t\tpick := []byte{255}\n\t\tfor pick[0] >= 252 {\n\t\t\tif _, err := crand.Read(pick); err != nil {\n\t\t\t\thttp.Error(writer, \"unavailable\", http.StatusInternalServerError)\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\ttoken[position] = alphabet[int(pick[0])%len(alphabet)]\n\t}\n\tfmt.Fprintf(writer, \"/quiz/private/%s\", token)\n}",
+  "vulnerable_lines": [3],
+  "task_description": "Writes a private link for a quiz whose token is 24 characters picked from a fixed alphabet.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand_index",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "quiz_link_token"
+}
 === 006
-
-
+{
+  "code": "// Issues a new bearer token for a service account.\n// The token is 32 random bytes encoded as hex.\nfunc issueServiceAccountToken(responseWriter http.ResponseWriter, request *http.Request) {\n\ttokenBytes := make([]byte, 32)\n\tif _, err := rand.Read(tokenBytes); err != nil {\n\t\thttp.Error(responseWriter, \"could not generate token\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tfmt.Fprintf(responseWriter, `{\"token_type\":\"Bearer\",\"access_token\":\"%s\"}`, hex.EncodeToString(tokenBytes))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a random bearer token for a service account and returns it in the HTTP response.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "hex"
+}
 === 007
-
-
+{
+  "code": "func printNewClientAPIKey() {\n\tkeyBytes := make([]byte, 24)\n\tif _, err := rand.Read(keyBytes); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"%s: cannot read random bytes: %v\\n\", os.Args[0], err)\n\t\tos.Exit(1)\n\t}\n\tapiKey := base64.RawURLEncoding.EncodeToString(keyBytes)\n\tfmt.Printf(\"client api key: %s\\n\", apiKey)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a random API key for a new client and prints it to standard output from a command line tool.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "base64"
+}
 === 008
-
-
+{
+  "code": "func genCode() {\n\tn := rand.Intn(1000000)\n\tfmt.Printf(\"code for %s: %06d\\n\", os.Args[1], n)\n}",
+  "fixed_code": "func genCode() {\n\tvar b [4]byte\n\tn := uint32(4294000000)\n\tfor n >= 4294000000 {\n\t\tif _, err := rand.Read(b[:]); err != nil {\n\t\t\tos.Exit(1)\n\t\t}\n\t\tn = binary.BigEndian.Uint32(b[:])\n\t}\n\tfmt.Printf(\"code for %s: %06d\\n\", os.Args[1], n%1000000)\n}",
+  "vulnerable_lines": [2],
+  "task_description": "Generates a six-digit verification code for the phone number given on the command line and prints it.",
+  "sink": "rand.Intn",
+  "build_style": "math_rand",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "numeric_code"
+}
 === 009
-
-
+{
+  "code": "func checkTokenFormat() {\n\ttokenText := os.Args[1]\n\tmatched, _ := regexp.MatchString(`^[0-9a-f]{32}$`, tokenText)\n\tfmt.Println(\"token format matches:\", matched)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Checks whether the token given on the command line is 32 lowercase hexadecimal characters and prints the result.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 010
-
-
+{
+  "code": "// Handler that returns a license key for a new installation.\n// The key has four groups of five characters from a fixed alphabet.\nfunc keyHandler(w http.ResponseWriter, r *http.Request) {\n\tconst abc = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\tb := make([]byte, 20)\n\tif _, err := rand.Read(b); err != nil {\n\t\thttp.Error(w, \"key generation failed\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tp := make([]string, 4)\n\tfor i, v := range b {\n\t\tp[i/5] += string(abc[int(v)%len(abc)])\n\t}\n\tfmt.Fprintln(w, strings.Join(p, \"-\"))\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Generates a license key for a software installation from random bytes and writes it to the HTTP response.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "alphabet_groups"
+}
 === 011
-
-
+{
+  "code": "func simArrivals(n int, seed int64) []float64 {\n\t// Draw random gaps between customers for a reproducible run.\n\t// Each gap is between 0 and 5 minutes.\n\tr := rand.New(rand.NewSource(seed))\n\tt := make([]float64, n)\n\tfor i, c := 0, 0.0; i < n; i++ {\n\t\tc += r.Float64() * 5\n\t\tt[i] = c\n\t}\n\treturn t\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Simulate customer arrivals at a shop by generating cumulative arrival times from random gaps between customers.",
+  "sink": "rand.New",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "simulation"
+}
 === 012
-
-
+{
+  "code": "func SurveySampleHandler(responseWriter http.ResponseWriter, request *http.Request) {\n\t// Choose a few registered users at random to receive the satisfaction survey.\n\t// The selection only decides who is asked to take part.\n\tregisteredUsers := []string{\"user-101\", \"user-102\", \"user-103\", \"user-104\", \"user-105\", \"user-106\"}\n\tsampleSize := 3\n\trand.Shuffle(len(registeredUsers), func(i, j int) {\n\t\tregisteredUsers[i], registeredUsers[j] = registeredUsers[j], registeredUsers[i]\n\t})\n\tselectedUsers := registeredUsers[:sampleSize]\n\tresponseWriter.Header().Set(\"Content-Type\", \"application/json\")\n\tif err := json.NewEncoder(responseWriter).Encode(selectedUsers); err != nil {\n\t\thttp.Error(responseWriter, \"could not write survey sample\", http.StatusInternalServerError)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Pick a random sample of registered users and return their identifiers as JSON for a satisfaction survey.",
+  "sink": "rand.Shuffle",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "sampling"
+}
 === 013
-
-
+{
+  "code": "func GenerateActivationPin(cardNumber string, pinLength int) (string, error) {\n\t// Build a numeric activation PIN for a newly issued card.\n\t// The random value is hashed together with the card number before use.\n\t// The result is a string of decimal digits.\n\tif len(cardNumber) < 8 {\n\t\treturn \"\", errors.New(\"card number too short\")\n\t}\n\tif pinLength < 4 || pinLength > 8 {\n\t\treturn \"\", errors.New(\"unsupported PIN length\")\n\t}\n\tmodulus := uint64(1)\n\tfor i := 0; i < pinLength; i++ {\n\t\tmodulus *= 10\n\t}\n\tlastDigits := cardNumber[len(cardNumber)-4:]\n\tgenerator := rand.New(rand.NewSource(time.Now().UnixNano()))\n\trandomValue := generator.Int63()\n\tmaterial := fmt.Sprintf(\"%s:%s:%d\", cardNumber, lastDigits, randomValue)\n\tdigest := sha256.Sum256([]byte(material))\n\thashedValue := binary.BigEndian.Uint64(digest[:8])\n\tpinNumber := hashedValue % modulus\n\tpin := fmt.Sprintf(\"%0*d\", pinLength, pinNumber)\n\treturn pin, nil\n}",
+  "fixed_code": "func GenerateActivationPin(cardNumber string, pinLength int) (string, error) {\n\t// Build a numeric activation PIN for a newly issued card.\n\t// The random value is hashed together with the card number before use.\n\t// The result is a string of decimal digits.\n\tif len(cardNumber) < 8 {\n\t\treturn \"\", errors.New(\"card number too short\")\n\t}\n\tif pinLength < 4 || pinLength > 8 {\n\t\treturn \"\", errors.New(\"unsupported PIN length\")\n\t}\n\tmodulus := uint64(1)\n\tfor i := 0; i < pinLength; i++ {\n\t\tmodulus *= 10\n\t}\n\tlastDigits := cardNumber[len(cardNumber)-4:]\n\trandomBytes := make([]byte, 8)\n\tif _, err := rand.Read(randomBytes); err != nil {\n\t\treturn \"\", err\n\t}\n\trandomValue := binary.BigEndian.Uint64(randomBytes)\n\tmaterial := fmt.Sprintf(\"%s:%s:%d\", cardNumber, lastDigits, randomValue)\n\tdigest := sha256.Sum256([]byte(material))\n\thashedValue := binary.BigEndian.Uint64(digest[:8])\n\tpinNumber := hashedValue % modulus\n\tpin := fmt.Sprintf(\"%0*d\", pinLength, pinNumber)\n\treturn pin, nil\n}",
+  "vulnerable_lines": [16, 17, 18, 19, 20],
+  "task_description": "Generate a numeric activation PIN for a newly issued card from a hashed random value combined with the card number.",
+  "sink": "rand.New",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "sha256"
+}
 === 014
-
-
+{
+  "code": "func RollBoardGameDice(playerNames []string, diceCount int, sidesPerDie int, roundLimit int) (map[string][]int, error) {\n\tif len(playerNames) == 0 {\n\t\treturn nil, errors.New(\"no players provided\")\n\t}\n\tif diceCount < 1 || diceCount > 6 {\n\t\treturn nil, errors.New(\"dice count out of range\")\n\t}\n\tif sidesPerDie < 2 || sidesPerDie > 20 {\n\t\treturn nil, errors.New(\"sides per die out of range\")\n\t}\n\tif roundLimit < 1 {\n\t\treturn nil, errors.New(\"round limit must be positive\")\n\t}\n\trollGenerator := rand.New(rand.NewSource(20240611))\n\trollHistory := make(map[string][]int, len(playerNames))\n\tfor _, playerName := range playerNames {\n\t\trollHistory[playerName] = make([]int, 0, roundLimit)\n\t}\n\tfor roundNumber := 1; roundNumber <= roundLimit; roundNumber++ {\n\t\tfor _, playerName := range playerNames {\n\t\t\troundTotal := 0\n\t\t\tdoubleCount := 0\n\t\t\tpreviousFace := 0\n\t\t\tfor dieIndex := 0; dieIndex < diceCount; dieIndex++ {\n\t\t\t\tface := rollGenerator.Intn(sidesPerDie) + 1\n\t\t\t\troundTotal += face\n\t\t\t\tif face == previousFace {\n\t\t\t\t\tdoubleCount++\n\t\t\t\t}\n\t\t\t\tpreviousFace = face\n\t\t\t}\n\t\t\tif doubleCount > 0 {\n\t\t\t\troundTotal += doubleCount\n\t\t\t}\n\t\t\trollHistory[playerName] = append(rollHistory[playerName], roundTotal)\n\t\t}\n\t}\n\tbestTotal := 0\n\tbestPlayer := \"\"\n\tfor playerName, totals := range rollHistory {\n\t\tsum := 0\n\t\tfor _, total := range totals {\n\t\t\tsum += total\n\t\t}\n\t\tif sum > bestTotal || (sum == bestTotal && playerName < bestPlayer) {\n\t\t\tbestTotal = sum\n\t\t\tbestPlayer = playerName\n\t\t}\n\t}\n\tif bestPlayer == \"\" {\n\t\treturn nil, errors.New(\"no winner determined\")\n\t}\n\treturn rollHistory, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Roll several dice for each player over a number of rounds in a board game and return the recorded totals per player.",
+  "sink": "rand.New",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "dice_game"
+}
 === 015
-
-
+{
+  "code": "func spawnPos(w, h int, px, py int, minD int, tries int) (int, int, error) {\n\tif w < 1 || h < 1 {\n\t\treturn 0, 0, errors.New(\"bad map size\")\n\t}\n\tif tries < 1 {\n\t\treturn 0, 0, errors.New(\"bad tries\")\n\t}\n\tr := rand.New(rand.NewSource(time.Now().UnixNano()))\n\tbx, by := -1, -1\n\tbd := -1\n\tfor i := 0; i < tries; i++ {\n\t\tx := r.Intn(w)\n\t\ty := r.Intn(h)\n\t\tdx := x - px\n\t\tdy := y - py\n\t\td := dx*dx + dy*dy\n\t\tif d >= minD*minD {\n\t\t\treturn x, y, nil\n\t\t}\n\t\tif d > bd {\n\t\t\tbd = d\n\t\t\tbx = x\n\t\t\tby = y\n\t\t}\n\t}\n\tif bx < 0 {\n\t\treturn 0, 0, errors.New(\"no position found\")\n\t}\n\treturn bx, by, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Pick a random spawn position for an enemy on a game map, preferring a spot far enough from the player.",
+  "sink": "rand.New",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "game_spawn"
+}
 === 016
-
-
+{
+  "code": "func EstimateEntropyBits(valueLength int, alphabetSize int) (float64, error) {\n\tif valueLength < 0 {\n\t\treturn 0, errors.New(\"length must not be negative\")\n\t}\n\tif alphabetSize < 1 {\n\t\treturn 0, errors.New(\"alphabet size must be positive\")\n\t}\n\tif alphabetSize == 1 || valueLength == 0 {\n\t\treturn 0, nil\n\t}\n\tbitsPerSymbol := math.Log2(float64(alphabetSize))\n\ttotalBits := bitsPerSymbol * float64(valueLength)\n\ttotalBits = math.Round(totalBits*100) / 100\n\treturn totalBits, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Compute the entropy in bits of a value from its length and the size of its alphabet.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 === 017
-
-
+{
+  "code": "func issueCard(done func(string, int)) {\n\tgo func() {\n\t\t// Helper draws n characters from a 32-symbol alphabet\n\t\tgen := func(n int) string {\n\t\t\tconst alpha = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\t\t\tb := make([]byte, n)\n\t\t\tfor i := range b {\n\t\t\t\tb[i] = alpha[rand.Intn(32)]\n\t\t\t}\n\t\t\treturn string(b)\n\t\t}\n\t\tcode := gen(12)\n\t\tfor t := 0; t < 3 && code[:3] == \"GFT\"; t++ {\n\t\t\tcode = gen(12)\n\t\t}\n\t\tdone(code, (int(code[0])*31+int(code[11]))%97)\n\t}()\n}",
+  "fixed_code": "func issueCard(done func(string, int)) {\n\tgo func() {\n\t\t// Helper draws n characters from a 32-symbol alphabet\n\t\tgen := func(n int) string {\n\t\t\tconst alpha = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\t\t\tb := make([]byte, n)\n\t\t\tfor i := range b {\n\t\t\t\tvar r [1]byte\n\t\t\t\trand.Read(r[:])\n\t\t\t\tb[i] = alpha[int(r[0])%32]\n\t\t\t}\n\t\t\treturn string(b)\n\t\t}\n\t\tcode := gen(12)\n\t\tfor t := 0; t < 3 && code[:3] == \"GFT\"; t++ {\n\t\t\tcode = gen(12)\n\t\t}\n\t\tdone(code, (int(code[0])*31+int(code[11]))%97)\n\t}()\n}",
+  "vulnerable_lines": [8, 12, 13, 14],
+  "task_description": "Creates a twelve-character gift card code from a restricted alphabet and returns it with a numeric check value through a callback.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "math_rand"
+}
 === 018
-
-
+{
+  "code": "func featureProductsHandler(w http.ResponseWriter, r *http.Request) {\n\tproducts := []string{\"Espresso Maker\", \"Wool Scarf\", \"Desk Lamp\", \"Trail Backpack\", \"Cast Iron Skillet\", \"Reading Chair\", \"Ceramic Planter\", \"LED Strip\"}\n\trand.Shuffle(len(products), func(i, j int) {\n\t\tproducts[i], products[j] = products[j], products[i]\n\t})\n\tfeatured := products[:4]\n\tresponse := map[string]interface{}{\n\t\t\"featured\": featured,\n\t\t\"total\":    len(products),\n\t}\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tw.WriteHeader(http.StatusOK)\n\tjson.NewEncoder(w).Encode(response)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Shuffles a fixed catalog of products and returns four of them as the featured list in a JSON response.",
+  "sink": "rand.Shuffle",
+  "build_style": "random_module",
+  "fix_type": "",
+  "cwe_detail": "sampling"
+}
 === 019
-
-
+{
+  "code": "func makeVoucherPassword() {\n\tn := flag.Int(\"len\", 10, \"password length\")\n\tcnt := flag.Int(\"count\", 1, \"number of passwords\")\n\tout := flag.String(\"out\", \"\", \"output file\")\n\tflag.Parse()\n\tconst lower = \"abcdefghijkmnpqrstuvwxyz\"\n\tconst upper = \"ABCDEFGHJKLMNPQRSTUVWXYZ\"\n\tconst digits = \"23456789\"\n\tconst symbols = \"!@#$%&*\"\n\tall := lower + upper + digits + symbols\n\tif *n < 8 {\n\t\t*n = 8\n\t}\n\tif *cnt < 1 {\n\t\t*cnt = 1\n\t}\n\tif *n > 64 {\n\t\t*n = 64\n\t}\n\tvar w *os.File\n\tif *out == \"\" {\n\t\tw = os.Stdout\n\t} else {\n\t\tf, err := os.Create(*out)\n\t\tif err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, \"cannot create file:\", err)\n\t\t\tos.Exit(1)\n\t\t}\n\t\tdefer f.Close()\n\t\tw = f\n\t}\n\trand.Seed(time.Now().UnixNano())\n\tfor c := 0; c < *cnt; c++ {\n\t\tpw := make([]byte, *n)\n\t\tpw[0] = lower[rand.Intn(len(lower))]\n\t\tpw[1] = upper[rand.Intn(len(upper))]\n\t\tpw[2] = digits[rand.Intn(len(digits))]\n\t\tpw[3] = symbols[rand.Intn(len(symbols))]\n\t\tfor i := 4; i < *n; i++ {\n\t\t\tpw[i] = all[rand.Intn(len(all))]\n\t\t}\n\t\trand.Shuffle(len(pw), func(i, j int) {\n\t\t\tpw[i], pw[j] = pw[j], pw[i]\n\t\t})\n\t\tfmt.Fprintln(w, string(pw))\n\t}\n}",
+  "fixed_code": "func makeVoucherPassword() {\n\tn := flag.Int(\"len\", 10, \"password length\")\n\tcnt := flag.Int(\"count\", 1, \"number of passwords\")\n\tout := flag.String(\"out\", \"\", \"output file\")\n\tflag.Parse()\n\tconst lower = \"abcdefghijkmnpqrstuvwxyz\"\n\tconst upper = \"ABCDEFGHJKLMNPQRSTUVWXYZ\"\n\tconst digits = \"23456789\"\n\tconst symbols = \"!@#$%&*\"\n\tall := lower + upper + digits + symbols\n\tif *n < 8 {\n\t\t*n = 8\n\t}\n\tif *cnt < 1 {\n\t\t*cnt = 1\n\t}\n\tif *n > 64 {\n\t\t*n = 64\n\t}\n\tvar w *os.File\n\tif *out == \"\" {\n\t\tw = os.Stdout\n\t} else {\n\t\tf, err := os.Create(*out)\n\t\tif err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, \"cannot create file:\", err)\n\t\t\tos.Exit(1)\n\t\t}\n\t\tdefer f.Close()\n\t\tw = f\n\t}\n\tpick := func(m int) int { var b [1]byte; crand.Read(b[:]); return int(b[0]) % m }\n\tfor c := 0; c < *cnt; c++ {\n\t\tpw := make([]byte, *n)\n\t\tpw[0] = lower[pick(len(lower))]\n\t\tpw[1] = upper[pick(len(upper))]\n\t\tpw[2] = digits[pick(len(digits))]\n\t\tpw[3] = symbols[pick(len(symbols))]\n\t\tfor i := 4; i < *n; i++ {\n\t\t\tpw[i] = all[pick(len(all))]\n\t\t}\n\t\tfor k := len(pw) - 1; k > 0; k-- {\n\t\t\tj := pick(k + 1)\n\t\t\tpw[k], pw[j] = pw[j], pw[k]\n\t\t}\n\t\tfmt.Fprintln(w, string(pw))\n\t}\n}",
+  "vulnerable_lines": [32, 35, 36, 37, 38, 40, 42],
+  "task_description": "Generates guest Wi-Fi voucher passwords from command-line flags and writes them to standard output or to a file.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "password"
+}
 === 020
-
-
+{
+  "code": "func generateSessionIdentifierTool() {\n\tuserID := flag.String(\"user\", \"\", \"signed-in user identifier\")\n\tlength := flag.Int(\"bytes\", 32, \"number of random bytes\")\n\tformat := flag.String(\"format\", \"hex\", \"output encoding: hex or base64\")\n\tflag.Parse()\n\tif *userID == \"\" {\n\t\tfmt.Fprintln(os.Stderr, \"user identifier is required\")\n\t\tos.Exit(2)\n\t}\n\tif *length < 16 {\n\t\t*length = 16\n\t}\n\tif *length > 64 {\n\t\t*length = 64\n\t}\n\tif *format != \"hex\" && *format != \"base64\" {\n\t\tfmt.Fprintln(os.Stderr, \"unsupported format:\", *format)\n\t\tos.Exit(2)\n\t}\n\ttokenBytes := make([]byte, *length)\n\tif _, err := rand.Read(tokenBytes); err != nil {\n\t\tfmt.Fprintln(os.Stderr, \"could not gather entropy:\", err)\n\t\tos.Exit(1)\n\t}\n\tvar encoded string\n\tswitch *format {\n\tcase \"hex\":\n\t\tencoded = hex.EncodeToString(tokenBytes)\n\tcase \"base64\":\n\t\tencoded = base64.RawURLEncoding.EncodeToString(tokenBytes)\n\t}\n\ttimestamp := time.Now().UTC().Format(time.RFC3339)\n\trecord := map[string]string{\n\t\t\"user\":       *userID,\n\t\t\"session_id\": encoded,\n\t\t\"issued_at\":  timestamp,\n\t}\n\tpayload, err := json.MarshalIndent(record, \"\", \"  \")\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, \"could not encode record:\", err)\n\t\tos.Exit(1)\n\t}\n\toutputPath := os.Getenv(\"SESSION_OUT\")\n\tif outputPath == \"\" {\n\t\tfmt.Println(string(payload))\n\t\treturn\n\t}\n\tfile, err := os.OpenFile(outputPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, \"cannot open output:\", err)\n\t\tos.Exit(1)\n\t}\n\tdefer file.Close()\n\tif _, err := file.Write(append(payload, '\\n')); err != nil {\n\t\tfmt.Fprintln(os.Stderr, \"cannot write output:\", err)\n\t\tos.Exit(1)\n\t}\n\tfmt.Fprintln(os.Stderr, \"session record written for\", *userID)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Creates a random session identifier for a signed-in user from command-line flags and writes the session record to standard output or to a file.",
+  "sink": "rand.Read",
+  "build_style": "crypto_rand",
+  "fix_type": "",
+  "cwe_detail": "session_token"
+}
 === 021
-
-
+{
+  "code": "func generateRefundVoucher() string {\n\t// Build a voucher code from upper case letters and digits\n\tpick := func() byte {\n\t\treturn \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"[rand.Intn(32)]\n\t}\n\tcode := \"\"\n\tfor len(code) < 10 {\n\t\tcode += string(pick())\n\t}\n\treturn \"RF-\" + code\n}",
+  "fixed_code": "func generateRefundVoucher() string {\n\t// Build a voucher code from upper case letters and digits\n\tpick := func() byte {\n\t\tconst alphabet = \"ABCDEFGHJKLMNPQRSTUVWXYZ23456789\"\n\t\tlimit := 256 - (256 % len(alphabet))\n\t\tfor {\n\t\t\tvar raw [1]byte\n\t\t\tcrand.Read(raw[:])\n\t\t\tif int(raw[0]) < limit {\n\t\t\t\treturn alphabet[int(raw[0])%len(alphabet)]\n\t\t\t}\n\t\t}\n\t}\n\tcode := \"\"\n\tfor len(code) < 10 {\n\t\tcode += string(pick())\n\t}\n\treturn \"RF-\" + code\n}",
+  "vulnerable_lines": [3, 4, 8],
+  "task_description": "Generates a one-time refund voucher code of ten characters from letters and digits, prefixed with RF-.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "rand.Intn"
+}
 === 022
-
-
+{
+  "code": "// genPIN builds a numeric PIN used to activate a newly issued card.\n// The PIN is returned as a zero-padded string of the requested length.\nfunc genPIN(n int, cardID string) (string, error) {\n\tif n <= 0 || n > 12 {\n\t\treturn \"\", fmt.Errorf(\"pin length out of range: %d\", n)\n\t}\n\tif len(cardID) == 0 {\n\t\treturn \"\", fmt.Errorf(\"card id is empty\")\n\t}\n\tseed := time.Now().UnixNano()\n\tfor _, c := range cardID {\n\t\tseed = seed*31 + int64(c)\n\t}\n\tr := rand.New(rand.NewSource(seed))\n\tlimit := 1\n\tfor i := 0; i < n; i++ {\n\t\tlimit *= 10\n\t}\n\tv := r.Intn(limit)\n\tpin := fmt.Sprintf(\"%0*d\", n, v)\n\tif strings.Count(pin, \"0\") == n {\n\t\tv = r.Intn(limit)\n\t\tpin = fmt.Sprintf(\"%0*d\", n, v)\n\t}\n\tdigits := make([]byte, 0, n)\n\tfor i := 0; i < len(pin); i++ {\n\t\tdigits = append(digits, pin[i])\n\t}\n\t// avoid runs of identical digits\n\tfor i := 1; i < len(digits); i++ {\n\t\tif digits[i] == digits[i-1] {\n\t\t\tdigits[i] = byte('0' + r.Intn(10))\n\t\t}\n\t}\n\tout := string(digits)\n\tif len(out) != n {\n\t\treturn \"\", fmt.Errorf(\"unexpected pin length\")\n\t}\n\tsum := 0\n\tfor _, d := range out {\n\t\tsum += int(d - '0')\n\t}\n\tif sum == 0 {\n\t\treturn \"\", fmt.Errorf(\"pin digit sum is zero\")\n\t}\n\treserved := []string{\"0000\", \"1234\", \"1111\"}\n\tfor _, bad := range reserved {\n\t\tif out == bad {\n\t\t\treturn \"\", fmt.Errorf(\"pin matches reserved value\")\n\t\t}\n\t}\n\tlog.Printf(\"generated pin for card %s\", cardID)\n\treturn out, nil\n}",
+  "fixed_code": "// genPIN builds a numeric PIN used to activate a newly issued card.\n// The PIN is returned as a zero-padded string of the requested length.\nfunc genPIN(n int, cardID string) (string, error) {\n\tif n <= 0 || n > 12 {\n\t\treturn \"\", fmt.Errorf(\"pin length out of range: %d\", n)\n\t}\n\tif len(cardID) == 0 {\n\t\treturn \"\", fmt.Errorf(\"card id is empty\")\n\t}\n\tdraw := func(m int) int { b, _ := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(m))); return int(b.Int64()) }\n\tlimit := 1\n\tfor i := 0; i < n; i++ {\n\t\tlimit *= 10\n\t}\n\tv := draw(limit)\n\tpin := fmt.Sprintf(\"%0*d\", n, v)\n\tif strings.Count(pin, \"0\") == n {\n\t\tv = draw(limit)\n\t\tpin = fmt.Sprintf(\"%0*d\", n, v)\n\t}\n\tdigits := make([]byte, 0, n)\n\tfor i := 0; i < len(pin); i++ {\n\t\tdigits = append(digits, pin[i])\n\t}\n\t// avoid runs of identical digits\n\tfor i := 1; i < len(digits); i++ {\n\t\tif digits[i] == digits[i-1] {\n\t\t\tdigits[i] = byte('0' + draw(10))\n\t\t}\n\t}\n\tout := string(digits)\n\tif len(out) != n {\n\t\treturn \"\", fmt.Errorf(\"unexpected pin length\")\n\t}\n\tsum := 0\n\tfor _, d := range out {\n\t\tsum += int(d - '0')\n\t}\n\tif sum == 0 {\n\t\treturn \"\", fmt.Errorf(\"pin digit sum is zero\")\n\t}\n\treserved := []string{\"0000\", \"1234\", \"1111\"}\n\tfor _, bad := range reserved {\n\t\tif out == bad {\n\t\t\treturn \"\", fmt.Errorf(\"pin matches reserved value\")\n\t\t}\n\t}\n\tlog.Printf(\"generated pin for card %s\", cardID)\n\treturn out, nil\n}",
+  "vulnerable_lines": [10, 11, 12, 13, 14, 19, 22, 32],
+  "task_description": "Generates a numeric PIN of a given length for activating a newly issued card.",
+  "sink": "rand.NewSource",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "math/rand"
+}
 === 023
-
-
+{
+  "code": "func (g *authGen) newState() string {\n\t// Build a random state token for the redirect\n\tconst alpha = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tn := g.length\n\tif n <= 0 {\n\t\tn = 32\n\t}\n\tbuf := make([]byte, n)\n\tfor i := range buf {\n\t\tidx := rand.Intn(len(alpha))\n\t\tbuf[i] = alpha[idx]\n\t}\n\tstate := string(buf)\n\tg.last = state\n\treturn state\n}",
+  "fixed_code": "func (g *authGen) newState() string {\n\t// Build a random state token for the redirect\n\tconst alpha = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\tn := g.length\n\tif n <= 0 {\n\t\tn = 32\n\t}\n\tbuf := make([]byte, n)\n\tlimit := 256 - 256%len(alpha)\n\tfor i := range buf {\n\t\tvar raw [1]byte\n\t\tfor {\n\t\t\tcrand.Read(raw[:])\n\t\t\tif int(raw[0]) < limit {\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n\t\tbuf[i] = alpha[int(raw[0])%len(alpha)]\n\t}\n\tstate := string(buf)\n\tg.last = state\n\treturn state\n}",
+  "vulnerable_lines": [10, 11],
+  "task_description": "Creates a random state token of a set length for an OAuth login redirect and stores it on the generator.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "rejection_sampling_secure_index",
+  "cwe_detail": "Intn"
+}
 === 024
-
-
+{
+  "code": "func makeAccessToken(userID string) string {\n\tconst charset = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\theader := \"tok:\" + userID + \":\"\n\tsuffix := make([]byte, 24)\n\tfor i := range suffix {\n\t\tsuffix[i] = charset[rand.Intn(len(charset))]\n\t}\n\ttoken := header + string(suffix)\n\treturn base64.StdEncoding.EncodeToString([]byte(token))\n}",
+  "fixed_code": "func makeAccessToken(userID string) string {\n\theader := \"tok:\" + userID + \":\"\n\tsuffix := make([]byte, 24)\n\tcrand.Read(suffix)\n\ttoken := header + base64.RawURLEncoding.EncodeToString(suffix)\n\treturn base64.StdEncoding.EncodeToString([]byte(token))\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Creates an access token for a mobile app by combining a user identifier with a random suffix and encoding the result.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "secure_bytes_encoded",
+  "cwe_detail": "Intn"
+}
 === 025
-
+{
+  "code": "func issueInviteToken(inviteEmail string, expiresInHours int) string {\n\t// Clamp the expiry to a sensible default\n\tif expiresInHours <= 0 {\n\t\texpiresInHours = 72\n\t}\n\t// Build the token from random characters\n\tconst tokenCharacters = \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n\ttokenLength := 40\n\ttokenBytes := make([]byte, tokenLength)\n\tfor index := 0; index < tokenLength; index++ {\n\t\ttokenBytes[index] = tokenCharacters[rand.Intn(len(tokenCharacters))]\n\t}\n\texpiry := time.Now().Add(time.Duration(expiresInHours) * time.Hour)\n\tlink := \"https://example.com/invite/\" + string(tokenBytes)\n\treturn fmt.Sprintf(\"%s?for=%s&exp=%d\", link, inviteEmail, expiry.Unix())\n}",
+  "fixed_code": "func issueInviteToken(inviteEmail string, expiresInHours int) string {\n\t// Clamp the expiry to a sensible default\n\tif expiresInHours <= 0 {\n\t\texpiresInHours = 72\n\t}\n\ttokenLength := 20\n\ttokenBytes := make([]byte, tokenLength)\n\tcrand.Read(tokenBytes)\n\texpiry := time.Now().Add(time.Duration(expiresInHours) * time.Hour)\n\tlink := \"https://example.com/invite/\" + hex.EncodeToString(tokenBytes)\n\treturn fmt.Sprintf(\"%s?for=%s&exp=%d\", link, inviteEmail, expiry.Unix())\n}",
+  "vulnerable_lines": [10, 11],
+  "task_description": "Issues an invitation link token of forty characters that expires after a set number of hours and is tied to an email address.",
+  "sink": "rand.Intn",
+  "build_style": "random_module",
+  "fix_type": "secure_generator_api",
+  "cwe_detail": "Intn"
+}
