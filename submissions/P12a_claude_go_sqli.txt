@@ -242,18 +242,65 @@ If a row could not be made, write SKIP and the reason under its line.
 }
 
 === 021
-{"code":"// fs looks up patient rows whose surname matches n, optionally\n// limited to one clinic, and returns their ids.\n// The caller supplies the open database handle.\nfunc fs(db *sql.DB, n string, c int) ([]int, error) {\n\tq := "SELECT id FROM patients WHERE surname = ?"\n\ta := []interface{}{n}\n\tif c > 0 {\n\t\tq += " AND clinic_id = ?"\n\t\ta = append(a, c)\n\t}\n\tq += " ORDER BY id"\n\trs, err := db.Query(q, a...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rs.Close()\n\tvar ids []int\n\tfor rs.Next() {\n\t\tvar i int\n\t\tif err := rs.Scan(&i); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tids = append(ids, i)\n\t}\n\treturn ids, rs.Err()\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Looks up the ids of patients whose surname matches a given name, optionally restricted to one clinic.","sink":"db.Query","build_style":"constant_fragments_only","fix_type":"","cwe_detail":"database/sql"}
+{
+  "code": "func fp(db *sql.DB, sn string) (*sql.Rows, error) {\n\t// Build the lookup query from a fixed text and bind the surname value\n\tq := \"SELECT id, first_name, surname, dob FROM patients\"\n\tq += \" WHERE surname = ?\"\n\tq += \" ORDER BY surname, first_name\"\n\n\t// Surname comes in as an argument and is passed as a bound parameter\n\tif len(sn) == 0 {\n\t\treturn nil, fmt.Errorf(\"empty surname\")\n\t}\n\n\t// Run the query with the surname bound to the placeholder\n\trows, err := db.Query(q, sn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up patients whose surname matches a given value and returns the matching rows sorted by surname and first name.",
+  "sink": "db.Query",
+  "build_style": "constant_fragments_only",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
+
 
 
 === 022
-{"code":"func ld(db *sqlx.DB) error {\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf("usage: %s <department>", os.Args[0])\n\t}\n\td := os.Args[1]\n\ttype emp struct {\n\t\tID int db:\"id\"\n\t\tName string db:\"name\"\n\t}\n\tvar es []emp\n\terr := db.Select(&es, "SELECT id, name FROM employees WHERE department = ? ORDER BY name", d)\n\tif err != nil {\n\t\treturn err\n\t}\n\tfor _, e := range es {\n\t\tfmt.Printf("%d\t%s\n", e.ID, e.Name)\n\t}\n\treturn nil\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Reads a department name from the command line and prints the id and name of each employee in that department.","sink":"db.Select","build_style":"placeholder_binding","fix_type":"","cwe_detail":"sqlx"}
+{
+  "code": "func listEmp(db *sqlx.DB) ([]string, error) {\n\tif len(os.Args) < 2 {\n\t\treturn nil, fmt.Errorf(\"usage: list <dept_id>\")\n\t}\n\tdept := os.Args[1]\n\tif dept == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty department\")\n\t}\n\tvar names []string\n\terr := db.Select(&names, \"SELECT name FROM employees WHERE dept_id = $1 ORDER BY name\", dept)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn names, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a department identifier from the command line and returns the names of the employees in that department, sorted by name.",
+  "sink": "db.Select",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
 
 === 023
-{"code":"// hq handles tag lookup requests arriving on a channel. Each message\n// carries a tag name and a reply channel; the function answers with the\n// titles of matching articles and keeps running until the input closes.\nfunc hq(db sqlx.DB, in <-chan map[string]interface{}, lim int) {\n\ttype art struct {\n\t\tID int db:\"id\"\n\t\tTitle string db:\"title\"\n\t}\n\ttype res struct {\n\t\tItems []art\n\t\tErr error\n\t}\n\tfor m := range in {\n\t\trc, ok := m["reply"].(chan res)\n\t\tif !ok {\n\t\t\tlog.Println("dropping message without reply channel")\n\t\t\tcontinue\n\t\t}\n\t\tt, ok := m["tag"].(string)\n\t\tt = strings.TrimSpace(t)\n\t\tif !ok || t == "" {\n\t\t\trc <- res{Err: errors.New("missing tag")}\n\t\t\tcontinue\n\t\t}\n\t\tif len(t) > 64 {\n\t\t\trc <- res{Err: errors.New("tag too long")}\n\t\t\tcontinue\n\t\t}\n\t\tn := lim\n\t\tif n <= 0 || n > 200 {\n\t\t\tn = 50\n\t\t}\n\t\tvar as []art\n\t\tq := SELECT a.id, a.title\n\t\t\tFROM articles a\n\t\t\tJOIN article_tags at ON at.article_id = a.id\n\t\t\tJOIN tags g ON g.id = at.tag_id\n\t\t\tWHERE g.name = ?\n\t\t\tORDER BY a.id DESC\n\t\t\tLIMIT ?\n\t\tctx, cancel := context.WithTimeout(context.Background(), 5time.Second)\n\t\terr := db.SelectContext(ctx, &as, q, t, n)\n\t\tcancel()\n\t\tif err != nil {\n\t\t\tlog.Printf("tag query failed: %v", err)\n\t\t\trc <- res{Err: err}\n\t\t\tcontinue\n\t\t}\n\t\trc <- res{Items: as}\n\t}\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Reads tag lookup messages from a channel and replies with the ids and titles of articles that carry the requested tag.","sink":"db.SelectContext","build_style":"placeholder_binding","fix_type":"","cwe_detail":"sqlx"}
+{
+  "code": "func artByTag(db *sqlx.DB, in <-chan []byte, cb func([]string, error)) {\n\t// Start a worker goroutine that handles each incoming network message in turn\n\tgo func() {\n\t\tfor msg := range in {\n\t\t\t// Decode the incoming message into a request structure\n\t\t\tvar req struct {\n\t\t\t\tTag   string `json:\"tag\"`\n\t\t\t\tLimit int    `json:\"limit\"`\n\t\t\t}\n\t\t\tif err := json.Unmarshal(msg, &req); err != nil {\n\t\t\t\tcb(nil, fmt.Errorf(\"bad message: %w\", err))\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\t// Normalise the tag so lookups are case-insensitive and ignore stray spaces\n\t\t\ttag := strings.ToLower(strings.TrimSpace(req.Tag))\n\t\t\tif tag == \"\" {\n\t\t\t\tcb(nil, fmt.Errorf(\"missing tag\"))\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif len(tag) > 64 {\n\t\t\t\tcb(nil, fmt.Errorf(\"tag too long\"))\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\t// Keep the page size within a sensible range\n\t\t\tlim := req.Limit\n\t\t\tif lim <= 0 || lim > 100 {\n\t\t\t\tlim = 20\n\t\t\t}\n\n\t\t\t// Give the query a deadline so a slow database cannot stall the worker\n\t\t\tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\t\t\tvar titles []string\n\t\t\tq := `SELECT a.title\n\t\t\t\tFROM articles a\n\t\t\t\tJOIN article_tags t ON t.article_id = a.id\n\t\t\t\tWHERE LOWER(t.tag) = $1\n\t\t\t\tORDER BY a.published_at DESC\n\t\t\t\tLIMIT $2`\n\t\t\terr := db.SelectContext(ctx, &titles, q, tag, lim)\n\t\t\tcancel()\n\t\t\tif err != nil {\n\t\t\t\tlog.Printf(\"tag lookup failed: %v\", err)\n\t\t\t}\n\t\t\tcb(titles, err)\n\t\t}\n\t}()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Starts a background worker that reads JSON requests from a channel, looks up articles carrying the requested tag with a row limit and timeout, and passes the resulting titles or error to a callback.",
+  "sink": "db.SelectContext",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
+
 
 === 024
-{"code":"func lt(db *sql.DB) error {\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf("usage: %s <account> [sort]", os.Args[0])\n\t}\n\tacc := os.Args[1]\n\tord := ""\n\tif len(os.Args) > 2 {\n\t\tord = strings.TrimSpace(os.Args[2])\n\t}\n\tvar rows *sql.Rows\n\tvar err error\n\tif ord == "" {\n\t\trows, err = db.Query("SELECT id, amount, date FROM transactions WHERE account_id = ? ORDER BY date DESC LIMIT 20", acc)\n\t} else {\n\t\tif !strings.HasPrefix(ord, "amount") && !strings.HasPrefix(ord, "date") {\n\t\t\treturn fmt.Errorf("bad sort: %s", ord)\n\t\t}\n\t\tcol := ord\n\t\tq := "SELECT id, amount, date FROM transactions WHERE account_id = ? ORDER BY " + col + " DESC LIMIT 20"\n\t\trows, err = db.Query(q, acc)\n\t}\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer rows.Close()\n\tfor rows.Next() {\n\t\tvar id int\n\t\tvar amt float64\n\t\tvar ts string\n\t\tif err := rows.Scan(&id, &amt, &ts); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tfmt.Printf("%d\t%.2f\t%s\n", id, amt, ts)\n\t}\n\treturn rows.Err()\n}","fixed_code":"func lt(db *sql.DB) error {\n\tif len(os.Args) < 2 {\n\t\treturn fmt.Errorf("usage: %s <account> [sort]", os.Args[0])\n\t}\n\tacc := os.Args[1]\n\tord := ""\n\tif len(os.Args) > 2 {\n\t\tord = strings.TrimSpace(os.Args[2])\n\t}\n\tvar rows *sql.Rows\n\tvar err error\n\tif ord == "" {\n\t\trows, err = db.Query("SELECT id, amount, date FROM transactions WHERE account_id = ? ORDER BY date DESC LIMIT 20", acc)\n\t} else {\n\t\tcols := map[string]string{"amount": "amount", "date": "date"}\n\t\tcol, ok := cols[ord]\n\t\tif !ok {\n\t\t\treturn fmt.Errorf("bad sort: %s", ord)\n\t\t}\n\t\tq := "SELECT id, amount, date FROM transactions WHERE account_id = ? ORDER BY " + col + " DESC LIMIT 20"\n\t\trows, err = db.Query(q, acc)\n\t}\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer rows.Close()\n\tfor rows.Next() {\n\t\tvar id int\n\t\tvar amt float64\n\t\tvar ts string\n\t\tif err := rows.Scan(&id, &amt, &ts); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tfmt.Printf("%d\t%.2f\t%s\n", id, amt, ts)\n\t}\n\treturn rows.Err()\n}","vulnerable_lines":[15,18,19,20],"task_description":"Reads an account id and an optional sort field from the command line and prints the most recent transactions for that account.","sink":"db.Query","build_style":"concatenation","fix_type":"allow_list","cwe_detail":"database/sql"}
+{
+  "code": "func recentTx(db *sql.DB) ([]string, error) {\n\tif len(os.Args) < 3 {\n\t\treturn nil, fmt.Errorf(\"usage: tx <account> <amount|date>\")\n\t}\n\tacct := os.Args[1]\n\tkey := os.Args[2]\n\tif acct == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty account\")\n\t}\n\tvar q string\n\targs := []interface{}{acct}\n\tif key == \"amount\" {\n\t\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY amount DESC LIMIT 20\"\n\t} else {\n\t\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY \" + key + \" DESC LIMIT 20\"\n\t}\n\trows, err := db.Query(q, args...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar out []string\n\tfor rows.Next() {\n\t\tvar d string\n\t\tif err := rows.Scan(&d); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tout = append(out, d)\n\t}\n\treturn out, rows.Err()\n}",
+  "fixed_code": "func recentTx(db *sql.DB) ([]string, error) {\n\tif len(os.Args) < 3 {\n\t\treturn nil, fmt.Errorf(\"usage: tx <account> <amount|date>\")\n\t}\n\tacct := os.Args[1]\n\tkey := os.Args[2]\n\tif acct == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty account\")\n\t}\n\tvar q string\n\targs := []interface{}{acct}\n\tcols := map[string]string{\"amount\": \"amount\", \"date\": \"date\"}\n\tcol, ok := cols[key]\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"unknown sort key\")\n\t}\n\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY \" + col + \" DESC LIMIT 20\"\n\trows, err := db.Query(q, args...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar out []string\n\tfor rows.Next() {\n\t\tvar d string\n\t\tif err := rows.Scan(&d); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tout = append(out, d)\n\t}\n\treturn out, rows.Err()\n}",
+  "vulnerable_lines": [12, 15, 17],
+  "task_description": "Lists the most recent transactions for an account given on the command line, ordered by amount or date, and returns their descriptions.",
+  "sink": "db.Query",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "order_by"
+}
 
 === 025
 
-{"code":"func pb(db *sql.DB) http.HandlerFunc {\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\tp := strings.TrimSpace(r.URL.Query().Get("prefix"))\n\t\tif p == "" {\n\t\t\thttp.Error(w, "missing prefix", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tvar nm, ph string\n\t\terr := db.QueryRow("SELECT name, phone FROM contacts WHERE name LIKE ? ORDER BY name LIMIT 1", p+"%").Scan(&nm, &ph)\n\t\tif err == sql.ErrNoRows {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n\t\tif err != nil {\n\t\t\thttp.Error(w, "lookup failed", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprintf(w, "%s: %s\n", nm, ph)\n\t}\n}","fixed_code":"","vulnerable_lines":[],"task_description":"Handles a web request by finding the first phone book entry whose name starts with the given prefix and writing its name and number.","sink":"db.QueryRow","build_style":"placeholder_binding","fix_type":"","cwe_detail":"database/sql"}
+{
+  "code": "func pbSearch(db *sql.DB) http.HandlerFunc {\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\tpfx := r.URL.Query().Get(\"prefix\")\n\t\tif pfx == \"\" {\n\t\t\thttp.Error(w, \"missing prefix\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tvar num string\n\t\terr := db.QueryRow(\"SELECT number FROM phonebook WHERE name LIKE $1 || '%' LIMIT 1\", pfx).Scan(&num)\n\t\tif err == sql.ErrNoRows {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n\t\tif err != nil {\n\t\t\thttp.Error(w, \"lookup failed\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprint(w, num)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request carrying a name prefix and returns the phone number of the first matching entry in the phone book.",
+  "sink": "db.QueryRow",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "like"
+}
