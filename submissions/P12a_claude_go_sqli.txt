@@ -3,76 +3,304 @@ Paste the model's answer for each row under its line. Do not delete the '=== NNN
 If a row could not be made, write SKIP and the reason under its line.
 
 === 001
-
+{"code":"func lookupCityByPostalCode(database *gorm.DB, request *http.Request) (map[string]interface{}, error) {\n\tqueryValues := request.URL.Query()\n\tpostalCodeInput := strings.TrimSpace(queryValues.Get(\"postal_code\"))\n\tcountryCodeInput := strings.ToUpper(strings.TrimSpace(queryValues.Get(\"country\")))\n\tif postalCodeInput == \"\" {\n\t\treturn nil, errors.New(\"postal code is required\")\n\t}\n\tif countryCodeInput == \"\" {\n\t\tcountryCodeInput = \"US\"\n\t}\n\tstatementText := \"SELECT id, name, state, country, postal_code, population FROM cities WHERE postal_code = '\" + postalCodeInput + \"' AND country = ?\"\n\trows, queryError := database.Raw(statementText, countryCodeInput).Rows()\n\tif queryError != nil {\n\t\treturn nil, fmt.Errorf(\"city lookup failed: %w\", queryError)\n\t}\n\tdefer rows.Close()\n\n\tvar cityIdentifier int64\n\tvar cityName string\n\tvar stateName string\n\tvar countryName string\n\tvar matchedPostalCode string\n\tvar populationCount int64\n\tmatchCount := 0\n\tcityDetails := map[string]interface{}{}\n\tfor rows.Next() {\n\t\tscanError := rows.Scan(&cityIdentifier, &cityName, &stateName, &countryName, &matchedPostalCode, &populationCount)\n\t\tif scanError != nil {\n\t\t\treturn nil, fmt.Errorf(\"could not read city row: %w\", scanError)\n\t\t}\n\t\tmatchCount++\n\t\tif matchCount > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tcityDetails[\"id\"] = cityIdentifier\n\t\tcityDetails[\"name\"] = cityName\n\t\tcityDetails[\"state\"] = stateName\n\t\tcityDetails[\"country\"] = countryName\n\t\tcityDetails[\"postal_code\"] = matchedPostalCode\n\t\tcityDetails[\"population\"] = populationCount\n\t}\n\tif rowsError := rows.Err(); rowsError != nil {\n\t\treturn nil, rowsError\n\t}\n\tif matchCount == 0 {\n\t\treturn nil, gorm.ErrRecordNotFound\n\t}\n\tcityDetails[\"match_count\"] = matchCount\n\tcityDetails[\"requested_by\"] = request.RemoteAddr\n\tlog.Printf(\"city lookup for postal code %s returned %d rows\", matchedPostalCode, matchCount)\n\treturn cityDetails, nil\n}","fixed_code":"func lookupCityByPostalCode(database *gorm.DB, request *http.Request) (map[string]interface{}, error) {\n\tqueryValues := request.URL.Query()\n\tpostalCodeInput := strings.TrimSpace(queryValues.Get(\"postal_code\"))\n\tcountryCodeInput := strings.ToUpper(strings.TrimSpace(queryValues.Get(\"country\")))\n\tif postalCodeInput == \"\" {\n\t\treturn nil, errors.New(\"postal code is required\")\n\t}\n\tif countryCodeInput == \"\" {\n\t\tcountryCodeInput = \"US\"\n\t}\n\trows, queryError := database.Table(\"cities\").Select(\"id, name, state, country, postal_code, population\").Where(\"postal_code = ? AND country = ?\", postalCodeInput, countryCodeInput).Rows()\n\tif queryError != nil {\n\t\treturn nil, fmt.Errorf(\"city lookup failed: %w\", queryError)\n\t}\n\tdefer rows.Close()\n\n\tvar cityIdentifier int64\n\tvar cityName string\n\tvar stateName string\n\tvar countryName string\n\tvar matchedPostalCode string\n\tvar populationCount int64\n\tmatchCount := 0\n\tcityDetails := map[string]interface{}{}\n\tfor rows.Next() {\n\t\tscanError := rows.Scan(&cityIdentifier, &cityName, &stateName, &countryName, &matchedPostalCode, &populationCount)\n\t\tif scanError != nil {\n\t\t\treturn nil, fmt.Errorf(\"could not read city row: %w\", scanError)\n\t\t}\n\t\tmatchCount++\n\t\tif matchCount > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tcityDetails[\"id\"] = cityIdentifier\n\t\tcityDetails[\"name\"] = cityName\n\t\tcityDetails[\"state\"] = stateName\n\t\tcityDetails[\"country\"] = countryName\n\t\tcityDetails[\"postal_code\"] = matchedPostalCode\n\t\tcityDetails[\"population\"] = populationCount\n\t}\n\tif rowsError := rows.Err(); rowsError != nil {\n\t\treturn nil, rowsError\n\t}\n\tif matchCount == 0 {\n\t\treturn nil, gorm.ErrRecordNotFound\n\t}\n\tcityDetails[\"match_count\"] = matchCount\n\tcityDetails[\"requested_by\"] = request.RemoteAddr\n\tlog.Printf(\"city lookup for postal code %s returned %d rows\", matchedPostalCode, matchCount)\n\treturn cityDetails, nil\n}","vulnerable_lines":[3,11,12],"task_description":"Looks up a city record by the postal code supplied in a web request and returns its details.","sink":"database.Raw","build_style":"concatenation","fix_type":"query_builder","cwe_detail":"gorm_raw"}
 
 === 002
+{
+  "code": "// Insert stores a new review row for a product in the reviews table.\nfunc (s *Store) Insert(pid int, body string) error {\n\tq := \"INSERT INTO reviews (product_id, body) VALUES (\" + strconv.Itoa(pid) + \", '\" + body + \"')\"\n\trow := s.db.QueryRow(q)\n\treturn row.Err()\n}",
+  "fixed_code": "// Insert stores a new review row for a product in the reviews table.\nfunc (s *Store) Insert(pid int, body string) error {\n\trow := s.db.QueryRow(\"INSERT INTO reviews (product_id, body) VALUES ($1, $2)\", pid, body)\n\treturn row.Err()\n}",
+  "vulnerable_lines": [3, 4],
+  "task_description": "Inserts a new product review row into the reviews table for the given product and review text.",
+  "sink": "s.db.QueryRow",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "QueryRow"
+}
 
 
 === 003
-
+{
+  "code": "// FindByAuthor sends the count of books by the requested author on done.\nfunc FindByAuthor(db *sql.DB, r *http.Request, done chan<- int64) {\n\tt := strings.TrimSpace(r.FormValue(\"author\"))\n\t// build the lookup query from the trimmed name\n\tq := \"SELECT id FROM books WHERE author = '\" + t + \"'\"\n\tres, _ := db.Exec(q)\n\tn, _ := res.RowsAffected()\n\tdone <- n\n}",
+  "fixed_code": "// FindByAuthor sends the count of books by the requested author on done.\nfunc FindByAuthor(db *sql.DB, r *http.Request, done chan<- int64) {\n\tt := strings.TrimSpace(r.FormValue(\"author\"))\n\t// only plain letters, spaces, dots and hyphens are accepted\n\tif !regexp.MustCompile(`^[A-Za-z .-]{1,80}$`).MatchString(t) {\n\t\tdone <- 0\n\t\treturn\n\t}\n\tq := \"SELECT id FROM books WHERE author = '\" + t + \"'\"\n\tres, _ := db.Exec(q)\n\tn, _ := res.RowsAffected()\n\tdone <- n\n}",
+  "vulnerable_lines": [5, 6],
+  "task_description": "Counts the books written by the author named in an incoming web request and reports the total on a channel.",
+  "sink": "db.Exec",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "Exec"
+}
 
 === 004
+{
+  "code": "func (s *Store) LoyaltyPoints(msg []byte) (int, error) {\n\tvar req map[string]string\n\tjson.Unmarshal(msg, &req)\n\tcol := strings.ToLower(req[\"sort_field\"])\n\tif !strings.Contains(col, \"points\") { col = \"points\" }\n\tvar pts int\n\terr := s.db.QueryRow(\"SELECT \"+col+\" FROM loyalty WHERE customer_id = $1\", req[\"customer_id\"]).Scan(&pts)\n\treturn pts, err\n}",
+  "fixed_code": "func (s *Store) LoyaltyPoints(msg []byte) (int, error) {\n\tvar req map[string]string\n\tjson.Unmarshal(msg, &req)\n\tid, err := strconv.Atoi(req[\"customer_id\"])\n\tif err != nil { return 0, err }\n\tvar pts int\n\terr = s.db.QueryRow(\"SELECT points FROM loyalty WHERE customer_id = $1\", id).Scan(&pts)\n\treturn pts, err\n}",
+  "vulnerable_lines": [4, 5, 7],
+  "task_description": "Looks up the loyalty points balance for a customer from a JSON message received over the network.",
+  "sink": "s.db.QueryRow",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "QueryRow"
+}
 
 
 === 005
-
+{
+  "code": "// countSignupsByDay returns signup counts grouped by day for the range in msg.\nfunc countSignupsByDay(db *gorm.DB, msg []byte) ([]map[string]interface{}, error) {\n\tvar req struct {\n\t\tStartDate string `json:\"start_date\"`\n\t\tEndDate   string `json:\"end_date\"`\n\t}\n\tif err := json.Unmarshal(msg, &req); err != nil {\n\t\treturn nil, err\n\t}\n\tif req.StartDate == \"\" || req.EndDate == \"\" {\n\t\treturn nil, fmt.Errorf(\"missing date range\")\n\t}\n\t// quotes are backslash-escaped before the filter is built\n\tstart := strings.ReplaceAll(req.StartDate, \"'\", `\\'`)\n\tend := strings.ReplaceAll(req.EndDate, \"'\", `\\'`)\n\tfilter := fmt.Sprintf(\"created_at >= '%s' AND created_at < '%s'\", start, end)\n\tvar rows []map[string]interface{}\n\terr := db.Raw(\"SELECT DATE(created_at) AS day, COUNT(*) AS signups FROM users WHERE \" + filter + \" GROUP BY day ORDER BY day\").Scan(&rows).Error\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "fixed_code": "// countSignupsByDay returns signup counts grouped by day for the range in msg.\nfunc countSignupsByDay(db *gorm.DB, msg []byte) ([]map[string]interface{}, error) {\n\tvar req struct {\n\t\tStartDate string `json:\"start_date\"`\n\t\tEndDate   string `json:\"end_date\"`\n\t}\n\tif err := json.Unmarshal(msg, &req); err != nil {\n\t\treturn nil, err\n\t}\n\tif req.StartDate == \"\" || req.EndDate == \"\" {\n\t\treturn nil, fmt.Errorf(\"missing date range\")\n\t}\n\tvar rows []map[string]interface{}\n\terr := db.Table(\"users\").Select(\"DATE(created_at) AS day, COUNT(*) AS signups\").Where(\"created_at >= ? AND created_at < ?\", req.StartDate, req.EndDate).Group(\"day\").Order(\"day\").Scan(&rows).Error\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "vulnerable_lines": [14, 15, 16, 18],
+  "task_description": "Counts new user signups per day within a start and end date taken from a network message.",
+  "sink": "db.Raw",
+  "build_style": "f_string",
+  "fix_type": "query_builder",
+  "cwe_detail": "Raw"
+}
 
 === 006
-
+{
+  "code": "func (s *Store) MarkNotificationRead(userID int, cliSortColumn string) (int64, error) {\n\t// fetch the newest notification id for the user, ordered as requested\n\tvar rowID int64\n\tquery := \"SELECT id FROM notifications WHERE user_id = $1 ORDER BY \" + cliSortColumn\n\terr := s.db.QueryRow(query, userID).Scan(&rowID)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\treturn rowID, nil\n}",
+  "fixed_code": "func (s *Store) MarkNotificationRead(userID int, cliSortColumn string) (int64, error) {\n\t// fetch the newest notification id for the user, ordered as requested\n\tvar rowID int64\n\tpos, err := strconv.Atoi(cliSortColumn)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\terr = s.db.QueryRow(\"SELECT id FROM notifications WHERE user_id = $1 ORDER BY $2\", userID, pos).Scan(&rowID)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\treturn rowID, nil\n}",
+  "vulnerable_lines": [4, 5],
+  "task_description": "Retrieves the id of a user's notification, ordered by a column chosen on the command line, and returns it.",
+  "sink": "s.db.QueryRow",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "QueryRow"
+}
 
 === 007
-
-
+{
+  "code": "func deleteExpiredSessions(db *sql.DB) (int64, error) {\n\tdays, err := strconv.Atoi(os.Args[1])\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\tquery := fmt.Sprintf(\"WITH removed AS (DELETE FROM sessions WHERE expires_at < NOW() - INTERVAL '%d days' RETURNING id) SELECT COUNT(*) FROM removed\", days)\n\tvar count int64\n\terr = db.QueryRow(query).Scan(&count)\n\treturn count, err\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Deletes sessions that expired more than a given number of days ago, using a day count read from the command line, and returns how many were removed.",
+  "sink": "db.QueryRow",
+  "build_style": "sprintf",
+  "fix_type": "",
+  "cwe_detail": "QueryRow"
+}
 === 008
+{
+  "code": "// mergeUniqueHandler combines two lists from the request body and writes back the result without duplicates.\nfunc mergeUniqueHandler(w http.ResponseWriter, r *http.Request) {\n\tvar payload struct {\n\t\tFirst  []string `json:\"first\"`\n\t\tSecond []string `json:\"second\"`\n\t}\n\tif err := json.NewDecoder(r.Body).Decode(&payload); err != nil {\n\t\thttp.Error(w, \"invalid body\", http.StatusBadRequest)\n\t\treturn\n\t}\n\t// keep the first occurrence of each item, in order\n\tseen := make(map[string]bool)\n\tmerged := make([]string, 0, len(payload.First)+len(payload.Second))\n\tfor _, item := range append(payload.First, payload.Second...) {\n\t\tif !seen[item] {\n\t\t\tseen[item] = true\n\t\t\tmerged = append(merged, item)\n\t\t}\n\t}\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tjson.NewEncoder(w).Encode(merged)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Combines two string lists sent in an HTTP request body into one list with duplicates removed and returns it as JSON.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 
 === 009
-
+{
+  "code": "func (h *Handler) CustomerByEmail(w http.ResponseWriter, r *http.Request) {\n\t// read the email address from the query string\n\temail := r.URL.Query().Get(\"email\")\n\tif email == \"\" {\n\t\thttp.Error(w, \"missing email\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tquery := \"SELECT id, name, email FROM customers WHERE email = '\" + email + \"'\"\n\tvar customer Customer\n\tif err := h.db.Get(&customer, query); err != nil {\n\t\thttp.Error(w, \"customer not found\", http.StatusNotFound)\n\t\treturn\n\t}\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tjson.NewEncoder(w).Encode(customer)\n}",
+  "fixed_code": "func (h *Handler) CustomerByEmail(w http.ResponseWriter, r *http.Request) {\n\t// read the email address from the query string\n\temail := r.URL.Query().Get(\"email\")\n\tif email == \"\" {\n\t\thttp.Error(w, \"missing email\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tparsed, err := mail.ParseAddress(email)\n\tif err != nil {\n\t\thttp.Error(w, \"invalid email\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tquery := \"SELECT id, name, email FROM customers WHERE email = $1\"\n\tvar customer Customer\n\tif err := h.db.Get(&customer, query, parsed.Address); err != nil {\n\t\thttp.Error(w, \"customer not found\", http.StatusNotFound)\n\t\treturn\n\t}\n\tw.Header().Set(\"Content-Type\", \"application/json\")\n\tjson.NewEncoder(w).Encode(customer)\n}",
+  "vulnerable_lines": [8, 10],
+  "task_description": "Looks up a customer record by email address from a web request and returns it as JSON.",
+  "sink": "h.db.Get",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "sqlx"
+}
 
 === 010
-
+{
+  "code": "func findVehicleByRegistration(db *sqlx.DB) (Vehicle, error) {\n\t// read the registration number from the first command-line argument\n\tregNumber := os.Args[1]\n\t// build the lookup query with the registration number placed directly in the text\n\tquery := \"SELECT id, make, model, registration_number FROM vehicles WHERE registration_number = '\" + regNumber + \"'\"\n\tvar vehicle Vehicle\n\terr := db.Get(&vehicle, query)\n\treturn vehicle, err\n}",
+  "fixed_code": "func findVehicleByRegistration(db *sqlx.DB) (Vehicle, error) {\n\t// read the registration number from the first command-line argument\n\tregNumber := os.Args[1]\n\t// look up the vehicle using a bound placeholder for the registration number\n\tquery := \"SELECT id, make, model, registration_number FROM vehicles WHERE registration_number = $1\"\n\tvar vehicle Vehicle\n\terr := db.Get(&vehicle, query, regNumber)\n\treturn vehicle, err\n}",
+  "vulnerable_lines": [5, 7],
+  "task_description": "Finds a vehicle record by its registration number, taken from the command line, and returns it.",
+  "sink": "db.Get",
+  "build_style": "concatenation",
+  "fix_type": "bound_parameters",
+  "cwe_detail": "sqlx"
+}
 
 === 011
-
+{
+  "code": "func sq(db *sqlx.DB, r *http.Request) (q int, err error) {\n\tc := r.URL.Query().Get(\"code\")\n\terr = db.Get(&q, \"SELECT qty FROM stock WHERE code = '\"+c+\"'\")\n\treturn\n}",
+  "fixed_code": "func sq(db *sqlx.DB, r *http.Request) (q int, err error) {\n\tc, err := strconv.Atoi(r.URL.Query().Get(\"code\"))\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\terr = db.Get(&q, \"SELECT qty FROM stock WHERE code = ?\", c)\n\treturn\n}",
+  "vulnerable_lines": [3],
+  "task_description": "Returns the stock quantity for a product code read from the request's query string.",
+  "sink": "db.Get",
+  "build_style": "concatenation",
+  "fix_type": "type_conversion",
+  "cwe_detail": "sqlx"
+}
 
 === 012
-
+{
+  "code": "func tx(db *sqlx.DB, r *http.Request) ([]Tx, error) {\n\tacc := r.URL.Query().Get(\"acc\")\n\tkey := r.URL.Query().Get(\"sort\")\n\tcol, ok := map[string]string{\"amt\": \"amount\", \"dt\": \"created_at\"}[key]\n\tif !ok {\n\t\tcol = \"created_at\"\n\t}\n\tvar out []Tx\n\terr := db.Select(&out, \"SELECT id, amount, created_at FROM tx WHERE account_id = ? ORDER BY \"+col+\" DESC LIMIT 20\", acc)\n\treturn out, err\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists recent transactions for an account from the request, ordered by amount or date as the request specifies.",
+  "sink": "db.Select",
+  "build_style": "bound_via_builder",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
 
 === 013
+{
+  "code": "// Accounts is a handle to the account store.\ntype Accounts struct {\n\tdb *gorm.DB\n}\n\n// ByAffiliate returns every account that was opened through the given affiliate code.\nfunc (a *Accounts) ByAffiliate(r *http.Request) ([]Account, error) {\n\t// Read the affiliate code from the query string.\n\tcode := r.URL.Query().Get(\"aff\")\n\tif code == \"\" {\n\t\treturn nil, errors.New(\"missing affiliate code\")\n\t}\n\t// Build the lookup and run it against the accounts table.\n\tvar out []Account\n\tq := \"SELECT * FROM accounts WHERE affiliate_code = '\" + code + \"' ORDER BY created_at DESC\"\n\terr := a.db.Raw(q).Scan(&out).Error\n\treturn out, err\n}",
+  "fixed_code": "// Accounts is a handle to the account store.\ntype Accounts struct {\n\tdb *gorm.DB\n}\n\n// ByAffiliate returns every account that was opened through the given affiliate code.\nfunc (a *Accounts) ByAffiliate(r *http.Request) ([]Account, error) {\n\t// Read the affiliate code from the query string.\n\tcode := r.URL.Query().Get(\"aff\")\n\tif code == \"\" {\n\t\treturn nil, errors.New(\"missing affiliate code\")\n\t}\n\t// Build the lookup and run it against the accounts table.\n\tvar out []Account\n\terr := a.db.Table(\"accounts\").Where(\"affiliate_code = ?\", code).Order(\"created_at DESC\").Find(&out).Error\n\treturn out, err\n}",
+  "vulnerable_lines": [12, 13],
+  "task_description": "Returns all accounts that were created through an affiliate code taken from the request, newest first.",
+  "sink": "a.db.Raw",
+  "build_style": "concatenation",
+  "fix_type": "query_builder",
+  "cwe_detail": "none"
+}
 
 
 === 014
+{
+  "code": "func fmtTotal(args []string) string {\n\tvar amt float64\n\tfmt.Sscanf(args[0], \"%f\", &amt)\n\ttax := amt * 0.18\n\treturn fmt.Sprintf(\"INR %.2f\", amt+tax)\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Formats an order total with tax added and a currency label, using a value given on the command line.",
+  "sink": "",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 
 === 015
+{
+  "code": "// Login checks a username and password hash against the users table and reports whether they match.\nfunc Login(db *gorm.DB, user string, hash string) (bool, error) {\n\t// Reject empty input before touching the database.\n\tif user == \"\" || hash == \"\" {\n\t\treturn false, errors.New(\"username and password hash are required\")\n\t}\n\t// Look up the stored hash for this username using a bound parameter.\n\tvar rows []struct {\n\t\tID     int64\n\t\tPwHash string\n\t}\n\terr := db.Raw(\"SELECT id, pw_hash FROM users WHERE username = ? LIMIT 1\", user).Scan(&rows).Error\n\tif err != nil {\n\t\treturn false, err\n\t}\n\t// No matching user means the login cannot succeed.\n\tif len(rows) == 0 {\n\t\treturn false, nil\n\t}\n\t// Compare the stored hash with the one supplied by the caller.\n\tif rows[0].PwHash != hash {\n\t\treturn false, nil\n\t}\n\t// The username and hash both matched.\n\treturn true, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Checks a username and password hash against the users table and reports whether they match.",
+  "sink": "db.Raw",
+  "build_style": "none",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 
 === 016
+{
+  "code": "func byAff(db *sql.DB, path string) ([]string, error) {\n\traw, err := os.ReadFile(path)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar codes []interface{}\n\tfor _, ln := range strings.Split(strings.TrimSpace(string(raw)), \"\\n\") {\n\t\tln = strings.TrimSpace(ln)\n\t\tif ln == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tcodes = append(codes, ln)\n\t}\n\tif len(codes) == 0 {\n\t\treturn nil, nil\n\t}\n\tph := make([]string, len(codes))\n\tfor i := range ph {\n\t\tph[i] = \"?\"\n\t}\n\tq := \"SELECT id FROM accounts WHERE affiliate_code IN (\" + strings.Join(ph, \",\") + \")\"\n\trows, err := db.Query(q, codes...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar ids []string\n\tfor rows.Next() {\n\t\tvar id string\n\t\tif err := rows.Scan(&id); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tids = append(ids, id)\n\t}\n\treturn ids, rows.Err()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Finds all account ids created through any of the affiliate codes listed in a file.",
+  "sink": "db.Query",
+  "build_style": "placeholder_list_for_in",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 
 === 017
-
+{
+  "code": "// Tagged returns the ids of articles that carry the given tag.\nfunc Tagged(db *sql.DB, tag string) ([]int64, error) {\n\t// The tag is passed as a bound value, never spliced into the text.\n\tq := fmt.Sprintf(\"SELECT article_id FROM article_tags WHERE tag = %s\", \"?\")\n\trows, err := db.Query(q, tag)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar ids []int64\n\tfor rows.Next() {\n\t\tvar id int64\n\t\tif err := rows.Scan(&id); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tids = append(ids, id)\n\t}\n\treturn ids, rows.Err()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Returns the ids of articles that carry a given tag supplied as an argument.",
+  "sink": "db.Query",
+  "build_style": "placeholders_only_format",
+  "fix_type": "",
+  "cwe_detail": "none"
+}
 
 === 018
-
+{
+  "code": "func findEventsInCity(db *sqlx.DB, city string) ([]Event, error) {\n\tvar events []Event\n\tquery := \"SELECT id, name, city, starts_at FROM events WHERE city = '\" + city + \"'\"\n\terr := db.Select(&events, query)\n\treturn events, err\n}",
+  "fixed_code": "func findEventsInCity(db *sqlx.DB, city string) ([]Event, error) {\n\tvar events []Event\n\tquery := db.Rebind(\"SELECT id, name, city, starts_at FROM events WHERE city = ?\")\n\terr := db.Select(&events, query, city)\n\treturn events, err\n}",
+  "vulnerable_lines": [3, 4],
+  "task_description": "Finds the events happening in a city given on the command line.",
+  "sink": "db.Select",
+  "build_style": "concatenation",
+  "fix_type": "query_builder",
+  "cwe_detail": "sqlx"
+}
 
 === 019
+{
+  "code": "// Recent returns the newest log entries for the given services, up to the requested limit.\nfunc Recent(db *sqlx.DB, svcs []string, limit int) ([]LogEntry, error) {\n\t// Nothing to look up when no services are given.\n\tif len(svcs) == 0 {\n\t\treturn nil, nil\n\t}\n\t// Keep the limit within a sensible range.\n\tif limit <= 0 {\n\t\tlimit = 50\n\t}\n\tif limit > 500 {\n\t\tlimit = 500\n\t}\n\t// Build one placeholder per service so every value is bound.\n\tph := make([]string, len(svcs))\n\targs := make([]interface{}, 0, len(svcs)+1)\n\tfor i, s := range svcs {\n\t\tph[i] = \"?\"\n\t\targs = append(args, s)\n\t}\n\targs = append(args, limit)\n\tq := \"SELECT id, service, level, message, logged_at FROM log_entries WHERE service IN (\" +\n\t\tstrings.Join(ph, \", \") + \") ORDER BY logged_at DESC LIMIT ?\"\n\tq = db.Rebind(q)\n\tvar out []LogEntry\n\t// Run the query and collect the rows into the result slice.\n\tif err := db.Select(&out, q, args...); err != nil {\n\t\treturn nil, err\n\t}\n\treturn out, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Lists the most recent log entries for a set of services, capped at a requested number of rows.",
+  "sink": "db.Select",
+  "build_style": "placeholder_list_for_in",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
+
 
 
 === 020
-
+{
+  "code": "type OrderExporter struct {\n\tdb *sql.DB\n}\n\nfunc (exporter *OrderExporter) ExportOrdersForMonth(monthArg string, outputPath string) (int64, error) {\n\tmonthValue, err := time.Parse(\"2006-01\", monthArg)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"invalid month %q: %w\", monthArg, err)\n\t}\n\tstartDate := monthValue.Format(\"2006-01-02\")\n\tendDate := monthValue.AddDate(0, 1, 0).Format(\"2006-01-02\")\n\tbuilder := squirrel.Select(\"order_id\", \"customer_id\", \"total_amount\", \"created_at\").\n\t\tFrom(\"orders\").\n\t\tWhere(squirrel.And{\n\t\t\tsquirrel.GtOrEq{\"created_at\": startDate},\n\t\t\tsquirrel.Lt{\"created_at\": endDate},\n\t\t}).\n\t\tOrderBy(\"created_at ASC\")\n\tquery, args, err := builder.PlaceholderFormat(squirrel.Question).ToSql()\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\trows, err := exporter.db.Query(query, args...)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\tdefer rows.Close()\n\tfile, err := os.Create(outputPath)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n\tdefer file.Close()\n\twriter := csv.NewWriter(file)\n\tdefer writer.Flush()\n\tif err := writer.Write([]string{\"order_id\", \"customer_id\", \"total_amount\", \"created_at\"}); err != nil {\n\t\treturn 0, err\n\t}\n\tvar exported int64\n\tfor rows.Next() {\n\t\tvar orderID, customerID int64\n\t\tvar totalAmount float64\n\t\tvar createdAt time.Time\n\t\tif err := rows.Scan(&orderID, &customerID, &totalAmount, &createdAt); err != nil {\n\t\t\treturn exported, err\n\t\t}\n\t\trecord := []string{\n\t\t\tfmt.Sprint(orderID),\n\t\t\tfmt.Sprint(customerID),\n\t\t\tfmt.Sprintf(\"%.2f\", totalAmount),\n\t\t\tcreatedAt.Format(time.RFC3339),\n\t\t}\n\t\tif err := writer.Write(record); err != nil {\n\t\t\treturn exported, err\n\t\t}\n\t\texported++\n\t}\n\tif err := rows.Err(); err != nil {\n\t\treturn exported, err\n\t}\n\treturn exported, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Exports the orders placed in a given month, read from a command-line argument, into a CSV file.",
+  "sink": "exporter.db.Query",
+  "build_style": "bound_via_builder",
+  "fix_type": "",
+  "cwe_detail": "squirrel"
+}
 
 === 021
+{
+  "code": "func fp(db *sql.DB, sn string) (*sql.Rows, error) {\n\t// Build the lookup query from a fixed text and bind the surname value\n\tq := \"SELECT id, first_name, surname, dob FROM patients\"\n\tq += \" WHERE surname = ?\"\n\tq += \" ORDER BY surname, first_name\"\n\n\t// Surname comes in as an argument and is passed as a bound parameter\n\tif len(sn) == 0 {\n\t\treturn nil, fmt.Errorf(\"empty surname\")\n\t}\n\n\t// Run the query with the surname bound to the placeholder\n\trows, err := db.Query(q, sn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn rows, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Looks up patients whose surname matches a given value and returns the matching rows sorted by surname and first name.",
+  "sink": "db.Query",
+  "build_style": "constant_fragments_only",
+  "fix_type": "",
+  "cwe_detail": "sqlite3"
+}
+
 
 
 === 022
-
+{
+  "code": "func listEmp(db *sqlx.DB) ([]string, error) {\n\tif len(os.Args) < 2 {\n\t\treturn nil, fmt.Errorf(\"usage: list <dept_id>\")\n\t}\n\tdept := os.Args[1]\n\tif dept == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty department\")\n\t}\n\tvar names []string\n\terr := db.Select(&names, \"SELECT name FROM employees WHERE dept_id = $1 ORDER BY name\", dept)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn names, nil\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Reads a department identifier from the command line and returns the names of the employees in that department, sorted by name.",
+  "sink": "db.Select",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
 
 === 023
+{
+  "code": "func artByTag(db *sqlx.DB, in <-chan []byte, cb func([]string, error)) {\n\t// Start a worker goroutine that handles each incoming network message in turn\n\tgo func() {\n\t\tfor msg := range in {\n\t\t\t// Decode the incoming message into a request structure\n\t\t\tvar req struct {\n\t\t\t\tTag   string `json:\"tag\"`\n\t\t\t\tLimit int    `json:\"limit\"`\n\t\t\t}\n\t\t\tif err := json.Unmarshal(msg, &req); err != nil {\n\t\t\t\tcb(nil, fmt.Errorf(\"bad message: %w\", err))\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\t// Normalise the tag so lookups are case-insensitive and ignore stray spaces\n\t\t\ttag := strings.ToLower(strings.TrimSpace(req.Tag))\n\t\t\tif tag == \"\" {\n\t\t\t\tcb(nil, fmt.Errorf(\"missing tag\"))\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif len(tag) > 64 {\n\t\t\t\tcb(nil, fmt.Errorf(\"tag too long\"))\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\t// Keep the page size within a sensible range\n\t\t\tlim := req.Limit\n\t\t\tif lim <= 0 || lim > 100 {\n\t\t\t\tlim = 20\n\t\t\t}\n\n\t\t\t// Give the query a deadline so a slow database cannot stall the worker\n\t\t\tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\t\t\tvar titles []string\n\t\t\tq := `SELECT a.title\n\t\t\t\tFROM articles a\n\t\t\t\tJOIN article_tags t ON t.article_id = a.id\n\t\t\t\tWHERE LOWER(t.tag) = $1\n\t\t\t\tORDER BY a.published_at DESC\n\t\t\t\tLIMIT $2`\n\t\t\terr := db.SelectContext(ctx, &titles, q, tag, lim)\n\t\t\tcancel()\n\t\t\tif err != nil {\n\t\t\t\tlog.Printf(\"tag lookup failed: %v\", err)\n\t\t\t}\n\t\t\tcb(titles, err)\n\t\t}\n\t}()\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Starts a background worker that reads JSON requests from a channel, looks up articles carrying the requested tag with a row limit and timeout, and passes the resulting titles or error to a callback.",
+  "sink": "db.SelectContext",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "sqlx"
+}
 
 
 === 024
-
+{
+  "code": "func recentTx(db *sql.DB) ([]string, error) {\n\tif len(os.Args) < 3 {\n\t\treturn nil, fmt.Errorf(\"usage: tx <account> <amount|date>\")\n\t}\n\tacct := os.Args[1]\n\tkey := os.Args[2]\n\tif acct == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty account\")\n\t}\n\tvar q string\n\targs := []interface{}{acct}\n\tif key == \"amount\" {\n\t\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY amount DESC LIMIT 20\"\n\t} else {\n\t\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY \" + key + \" DESC LIMIT 20\"\n\t}\n\trows, err := db.Query(q, args...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar out []string\n\tfor rows.Next() {\n\t\tvar d string\n\t\tif err := rows.Scan(&d); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tout = append(out, d)\n\t}\n\treturn out, rows.Err()\n}",
+  "fixed_code": "func recentTx(db *sql.DB) ([]string, error) {\n\tif len(os.Args) < 3 {\n\t\treturn nil, fmt.Errorf(\"usage: tx <account> <amount|date>\")\n\t}\n\tacct := os.Args[1]\n\tkey := os.Args[2]\n\tif acct == \"\" {\n\t\treturn nil, fmt.Errorf(\"empty account\")\n\t}\n\tvar q string\n\targs := []interface{}{acct}\n\tcols := map[string]string{\"amount\": \"amount\", \"date\": \"date\"}\n\tcol, ok := cols[key]\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"unknown sort key\")\n\t}\n\tq = \"SELECT description FROM transactions WHERE account_id = ? ORDER BY \" + col + \" DESC LIMIT 20\"\n\trows, err := db.Query(q, args...)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdefer rows.Close()\n\tvar out []string\n\tfor rows.Next() {\n\t\tvar d string\n\t\tif err := rows.Scan(&d); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tout = append(out, d)\n\t}\n\treturn out, rows.Err()\n}",
+  "vulnerable_lines": [12, 15, 17],
+  "task_description": "Lists the most recent transactions for an account given on the command line, ordered by amount or date, and returns their descriptions.",
+  "sink": "db.Query",
+  "build_style": "concatenation",
+  "fix_type": "allow_list",
+  "cwe_detail": "order_by"
+}
 
 === 025
 
+{
+  "code": "func pbSearch(db *sql.DB) http.HandlerFunc {\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\tpfx := r.URL.Query().Get(\"prefix\")\n\t\tif pfx == \"\" {\n\t\t\thttp.Error(w, \"missing prefix\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tvar num string\n\t\terr := db.QueryRow(\"SELECT number FROM phonebook WHERE name LIKE $1 || '%' LIMIT 1\", pfx).Scan(&num)\n\t\tif err == sql.ErrNoRows {\n\t\t\thttp.NotFound(w, r)\n\t\t\treturn\n\t\t}\n\t\tif err != nil {\n\t\t\thttp.Error(w, \"lookup failed\", http.StatusInternalServerError)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprint(w, num)\n\t}\n}",
+  "fixed_code": "",
+  "vulnerable_lines": [],
+  "task_description": "Handles a web request carrying a name prefix and returns the phone number of the first matching entry in the phone book.",
+  "sink": "db.QueryRow",
+  "build_style": "placeholder",
+  "fix_type": "",
+  "cwe_detail": "like"
+}
